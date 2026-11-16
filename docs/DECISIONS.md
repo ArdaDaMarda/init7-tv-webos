@@ -42,14 +42,31 @@ HLS strips the purpose descriptors (audio description, clean audio), so labels a
 
 ## Relay tricks
 
-- <a name="stream-buffer"></a>**Burst of the last 6 s.** The TV's player starts only once it has ~5 s of video,
-  whatever the bitrate, so a live multicast stream takes ~5 s to start, while HLS (a segment brings several seconds
-  at once) takes ~0.6 s. A burst test proved it: after 5 s of data in one burst the player started 0.3 – 0.5 s later.
-  The relay therefore keeps the last 6 s of the current channel (≤ 24 MB) and sends them to every new connection
-  at once: a reload or audio switch on a multicast channel takes ~0.5 s. A fresh channel start still takes ~5 s.
+- <a name="buffer-option"></a>**No pre-roll: `bufferingMinTime: 0`.** Relay streams are attached with the type
+  `video/mp2t;mediaOption=` + `{"option":{"bufferControl":{"userBufferCtrl":true,"bufferingMinTime":0}}}`. The key
+  is undocumented; it is in the strings of the TV's `libpf` (`starfish-media-pipeline`). Without it the player
+  shows the first frame and then prerolls ~4 s before its clock runs; with it the clock runs ~0.6 s after the first
+  frame. Cold multicast starts, until the clock runs:
+  - without: 5.0 – 6.3 s on fast channels;
+  - with: median 3.5 s over 20 channels (1.9 – 6.6 s), no `waiting` events or stalls;
+  - no effect: `preBufferTime` (seconds, minimum 3) and `lowDelayMode`; a value of 3000 (read as seconds) never
+    started;
+  - what is left is the join (0.1 – 1.1 s, the same with IGMP snooping on or off in the router) and the wait for
+    the first frame, longest on the ARD/ZDF channels (up to ~5 s), probably because of long keyframe intervals;
+  - reloads and audio switches (`?audio=`, `/hls`) are neither faster nor slower with it.
+- **`playing` is not the start.** On webOS it fires at the first frame (`readyState` 2); the picture moves only
+  once `currentTime` advances. `App.startLog` records both (`playingMs`, `runningMs`); use `runningMs`.
+- **One pipeline setup per start.** Once the relay is running, a relay stream is attached directly, without first
+  emptying the player (`attach(null)`), which set up the TV's media pipeline twice. Only while the relay service is
+  still starting is the player emptied first, so the old channel doesn't keep playing. Not measured on its own.
+- <a name="stream-buffer"></a>**Burst of the last 6 s.** The relay keeps the last 6 s of the current channel
+  (≤ 24 MB) and sends them to every new connection at once, so the player has a keyframe and enough data right
+  away: a reload or audio switch on a multicast channel takes ~1.1 s until the picture moves, against 2 – 3.5 s for
+  a fresh join.
 - **One join per channel, only the current one.** All connections share a channel's join; it stays joined 10 s
-  after the last connection unless another channel plays. Joining neighbours in advance would make zapping fast but
-  costs each channel's bitrate (~11 Mbit/s in HD) the whole time, so it was left out.
+  after the last connection unless another channel plays. Joining channels in advance (neighbours, or only the
+  previous channel) would make zapping fast but costs each channel's bitrate (~11 Mbit/s in HD) the whole time:
+  decided against.
 - **Answer the probe at once.** The player opens every stream a second time as a short probe and doesn't start
   until it is answered.
 - **Never buffer without limit.** The relay writes without pausing the socket and drops a client once 32 MB are
@@ -57,7 +74,7 @@ HLS strips the purpose descriptors (audio description, clean audio), so labels a
 
 ### <a name="hls-relay"></a>Audio switch on HLS channels: `/hls`
 
-Joining an HLS channel's multicast stream for another track took ~5 s on the first switch. Instead, the relay now
+Joining an HLS channel's multicast stream for another track takes ~5 s on the first switch. Instead, the relay
 fetches Init7's HLS segments (plain, unencrypted MPEG-TS that carry all tracks), filters them with the same audio
 filter and writes them as one endless stream (`/hls?track=<n>&url=<playlist>`).
 
@@ -67,8 +84,8 @@ filter and writes them as one endless stream (`/hls?track=<n>&url=<playlist>`).
 - **Track by PMT index, not PID:** HLS is a remux with its own PIDs, and the index matches the player's order.
 - A failed segment is tried once more after 0.3 s, then skipped. If the stream fails to start twice, the app falls
   back to the default track. The relay fetches only from `https://*.init7.net`.
-- Result: 1.3 – 1.8 s per switch (Full HD SRF 2 – 3 s), every time, in sync.
-- **Tried and dropped:** downloading the two start segments side by side (slower: 1.7 vs 1.4 s, Full HD 3.1 vs
+- Result: every switch takes ~1.3 s in HD and ~1.9 s in Full HD until the picture moves, in sync. In HD ~0.33 s
+  of that comes before the relay's first byte; in Full HD ~0.8 – 1 s is the download of the first ~20 MB segment.- **Tried and dropped:** downloading the two start segments side by side (slower: 1.7 vs 1.4 s, Full HD 3.1 vs
   2.1 s), fetching the next segment only after the player took the previous one (no gain), and keeping the multicast
   join on all the time (as fast, but costs the bitrate for as long as HLS is watched).
 

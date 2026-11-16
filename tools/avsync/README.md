@@ -25,7 +25,7 @@ pause/play to 1 and to 3; relay reload to 2 and to 3.
 Compare each step with step 1, not with zero (it includes the TV's and phone's delays). Resolution is about one
 frame of the video. "gap" lines mean a frozen picture or silence; `!!` marks an offset a whole period off.
 
-## Result (2026-11-14, LG G5)
+## Result (LG G5)
 
 On this relay stream all steps were within ±20 ms of the reference; AC-3 runs ~20 ms later than MP2 with either
 method. LG's switch was seamless for MP2 → MP2 and lost < 2 s of sound for MP2 ↔ AC-3. On Init7's HLS the same

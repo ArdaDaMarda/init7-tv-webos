@@ -27,8 +27,9 @@ The reasons behind each part are in [Decisions & findings](DECISIONS.md).
   are joined by multicast address, which is the channel id everywhere.
 - **EPG** (`epg.js`): all channels in 6-hour blocks, loaded around "now" and wherever the guide scrolls, reloaded
   after 3 h.
-- **Playback** (`player.js`): HLS goes straight to `<video>`, multicast through the relay. A watchdog reloads a
-  stalled stream with backoff.
+- **Playback** (`player.js`): HLS goes straight to `<video>`, multicast through the relay, attached with a webOS
+  `mediaOption` that skips the player's ~4 s pre-roll. A watchdog reloads a stalled stream with backoff.
+  `App.startLog` records the timing of every start.
 - **Audio** (`player.js`, `tracks.js`): another track means a reload through the relay with only that track
   (`/hls?track=<n>` or `?audio=<pid>`). After two failed starts the player falls back to the default track. Labels
   come from the relay's `/info`, matched to the player's tracks and cached for 30 min.

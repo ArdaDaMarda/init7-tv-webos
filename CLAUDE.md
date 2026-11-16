@@ -41,8 +41,11 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
   only from `*.init7.net`. Parallel download was measured slower. See [hls-relay](docs/DECISIONS.md#hls-relay).
 - **A single-track stream that fails twice falls back to the default track** (`filterGaveUp` in `player.js`). Keep
   that path, or a missing track retries for good.
-- **The player waits for ~5 s of video.** The relay keeps the current channel's last 6 s and bursts them to each new
-  connection. Only the current channel: more joins cost bitrate the whole time.
+- **Relay streams carry `bufferingMinTime: 0`** as a webOS `mediaOption` (`relayType()` in `player.js`); without it
+  the player prerolls ~4 s. See DECISIONS → [buffer-option](docs/DECISIONS.md#buffer-option). The relay also keeps the
+  current channel's last 6 s and bursts them to each new connection. Only the current channel: more joins cost
+  bitrate the whole time.
+- **Measure starts with `runningMs`** in `App.startLog`, not `playing`: webOS fires `playing` at the first frame.
 - **The relay never buffers without limit:** a client is dropped at a 32 MB backlog (64 MB for `/hls`).
 - **Track labels come from the multicast PMT** (`/info`). Special codes (`mis`, `mul`, `und`, `zxx`, `nar`,
   `qaa`–`qtz`) are wildcards when matching and shown as the code, never guessed.

@@ -44,6 +44,7 @@ function ready() {
 export const relay = {
   start,
   ready,
+  isReady: () => !!port,
   // With `audioPid`, the relay delivers only that audio track (no track switching in the player).
   url: (group, audioPid) => 'http://127.0.0.1:' + port + '/udp/' + group + (audioPid ? '?audio=' + audioPid : ''),
   // An HLS channel with only audio track `track` (index in the stream), fetched and filtered by the relay.

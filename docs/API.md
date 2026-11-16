@@ -24,8 +24,8 @@ Not used: `replay/` (needs a replay entitlement), `chunk/`, `credit/`. `GET /api
 
 ## EPG fields
 
-A 6-hour window across all channels holds about 2,650 programmes, roughly 3 MB of JSON in 6 pages of 500 (measured
-2026-11-13; the response was not compressed). Much of that is the full `channel` object repeated in every entry.
+A 6-hour window across all channels holds about 2,650 programmes, roughly 3 MB of JSON in 6 pages of 500 (the response
+is not compressed). Much of that is the full `channel` object repeated in every entry.
 
 How often the optional fields were filled, in a sample of 500 current programmes:
 

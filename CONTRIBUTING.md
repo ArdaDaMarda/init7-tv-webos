@@ -55,7 +55,8 @@ framework**; the layout is described in [Architecture](docs/ARCHITECTURE.md).
 `node tools/cdp.mjs <ws-url> key:13 wait:500 shot:list.png "eval:App.player.current().name"`.
 DevTools screenshots show the UI only; the video plane is blank.
 
-`window.App` exposes `player`, `channels`, `epg`, `settings`, `keyLog` (last 40 key codes) and `tune(channel)`. The
+`window.App` exposes `player`, `channels`, `epg`, `settings`, `keyLog` (last 40 key codes), `startLog` (timing of
+the last 30 stream starts; `runningMs` is when the picture moves) and `tune(channel)`. The
 relay can be queried with `fetch()` from the app's console (`<group>:<port>` is the channel id, e.g.
 `233.50.230.6:5000` for Das Erste):
 

@@ -17,13 +17,13 @@ a programme guide.
 ## Features
 
 - **All 242 Init7 channels**: 102 via HLS (start in ~0.6 s) and 140 multicast-only channels through a small relay
-  on the TV itself (~5 s). No extra device or router changes. When you zap quickly, only the channel you stop on loads.
+  on the TV itself (~2 – 3.5 s, some ARD/ZDF channels up to ~6.5 s). No extra device or router changes. When you zap quickly, only the channel you stop on loads.
 - **Full HD** for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2
 - **Programme guide** with now/next banner, programme details and live picture-in-picture
 - **Channel list** with logos, what's on now, favourites and filters (All / ★ / DE / FR / IT / EN / World)
 - **Audio track list** with the broadcaster's labels ("Deutsch · Audio description", "Dolby Digital 5.1"). Switching
-  stays in A/V sync and takes ~0.5 s on multicast and ~1.5 – 2 s on HLS channels (after a switch on HLS, playback
-  runs ~15 s behind live). The language is remembered across channels.
+  stays in A/V sync and takes ~1 s on multicast and ~1.3 s on HLS channels (~1.9 s in Full HD; after a switch on
+  HLS, playback runs ~15 s behind live). The language is remembered across channels.
 - Channel number entry; resumes the last channel on start
 - Controls designed for the **LG AI Magic Remote** (no colour buttons needed); classic remotes work too
 
@@ -40,8 +40,9 @@ app uses the TV's native player. That player has two limits, which a small relay
 - Switching audio tracks inside it loses A/V sync or freezes the picture. The relay delivers a stream with only the
   chosen track instead, for HLS channels by fetching and filtering Init7's segments itself.
 
-The player also waits for ~5 s of video before it starts, so the relay keeps the last 6 s of the channel and sends
-them at once: a reload or an audio switch on a multicast channel takes ~0.5 s. Details: [Decisions & findings](docs/DECISIONS.md).
+The player would also preroll ~4 s before it starts a live stream; the app turns that off with an undocumented
+webOS player option. The relay keeps the last 6 s of the channel and sends them at once, so a reload or an audio
+switch on a multicast channel takes ~1 s. Details: [Decisions & findings](docs/DECISIONS.md).
 
 ## Install
 
@@ -100,7 +101,7 @@ The pointer works as well: click rows, guide cells, or the picture.
 
 | TV | webOS | Status |
 |---|---|---|
-| LG OLED65G59LS (G5, 2025), firmware 43.21.77 | webOS 25 | ✅ Tested in Developer Mode and rooted ([details](docs/ROADMAP.md#status-v120)) |
+| LG OLED65G59LS (G5, 2025), firmware 43.21.77 | webOS 25 | ✅ Tested in Developer Mode and rooted ([details](docs/ROADMAP.md#status)) |
 | Older models | webOS 5 – 24 | ❓ Untested. The code targets webOS 5 syntax, but codec and multicast support may differ |
 
 Please report your TV in a [compatibility issue](../../issues/new/choose).

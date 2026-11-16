@@ -5,8 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `App.startLog` in the web inspector: the timing of the last 30 stream starts (attached, first frame, running).
+
 ### Changed
 
+- Multicast channels start about 3.5 s sooner: ~2 – 3.5 s instead of ~5.5 – 6 s on most channels (ARD/ZDF channels
+  up to ~6.5 s). Relay streams tell the TV's player to skip its ~4 s pre-roll (webOS `mediaOption`
+  `bufferingMinTime: 0`).
+- A relay stream no longer sets up the TV's media pipeline twice when it starts.
 - Docs shortened and reorganised around the key findings: the LG player's limits, the relay and its tricks.
 
 ## [1.2.0] - 2026-11-14

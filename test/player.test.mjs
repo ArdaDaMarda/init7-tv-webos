@@ -12,7 +12,8 @@ const video = {
   removeChild: () => (video.firstChild = null),
   removeAttribute() {},
   pause() {},
-  load() {},
+  loads: 0,
+  load: () => video.loads++,
   play: () => Promise.resolve(),
 };
 const fire = (type) => listeners[type]();
@@ -80,4 +81,47 @@ test('a single-track stream that fails twice falls back to the default track', a
   assert.equal(src(), filtered);
   fire('playing');
   assert.equal(player.audioInfo().index, 2);
+});
+
+test('relay streams start with a single load and the low-buffer media option; HLS keeps its type', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  const type = () => video.firstChild && video.firstChild.type;
+  player.play({ id: '233.50.230.3:5000', hls: 'https://api.tv.init7.net/ch3/index.m3u8' });
+  assert.equal(type(), 'application/vnd.apple.mpegurl');
+
+  const loads = video.loads;
+  player.play({ id: '233.50.230.4:5000', hls: null });
+  await settle();
+  assert.equal(video.loads - loads, 1); // the relay is running: no empty load before the stream
+  assert.match(type(), /^video\/mp2t;mediaOption=/);
+  const option = JSON.parse(decodeURIComponent(type().split('mediaOption=')[1]));
+  assert.deepEqual(option.option.bufferControl, { userBufferCtrl: true, bufferingMinTime: 0 });
+});
+
+test('the start log records how a stream started and how long it took', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  const ch = { id: '233.50.230.2:5000', hls: null }; // multicast only: plays through the relay
+  player.play(ch);
+  await settle();
+  assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.2:5000');
+  video.audioTracks = [];
+  video.currentTime = 10;
+  fire('playing');
+  const entry = player.startLog[player.startLog.length - 1];
+  assert.equal(entry.kind, 'tune');
+  assert.equal(entry.channel, ch.id);
+  assert.equal(entry.via, 'relay');
+  assert.equal(entry.url, src());
+  assert.ok(entry.attachMs >= 0 && entry.playingMs >= entry.attachMs);
+  // `playing` comes with the first frame; the start counts once the clock runs.
+  fire('timeupdate');
+  assert.equal(entry.runningMs, null);
+  video.currentTime = 10.5;
+  fire('timeupdate');
+  assert.ok(entry.runningMs >= entry.playingMs);
+
+  player.reload();
+  await settle();
+  assert.equal(player.startLog[player.startLog.length - 1].kind, 'reload');
+  assert.equal(player.startLog[player.startLog.length - 1].playingMs, null); // not playing yet
 });

@@ -39,12 +39,50 @@ let filterGaveUp = false; // until the channel changes or a track is chosen by h
 let onState = () => {};
 let onTracks = () => {};
 
+// Start timings for diagnosing slow starts, read over the web inspector as App.startLog: when a start
+// was asked for (t0), and how long until the stream was attached, until `playing` fired and until the
+// playback clock really ran. webOS fires `playing` at the first frame, which on a live relay stream used
+// to come ~4 s before the picture moved, so `runningMs` is the start time that counts. Date.now() is the
+// relay's clock too, so the entries line up with its connection log (/stats).
+const START_LOG_SIZE = 30;
+const startLog = [];
+let starting = null; // the newest entry, until its clock runs
+let runBase = 0; // currentTime when `playing` fired
+
+function logStart(kind) {
+  starting = {
+    t0: Date.now(),
+    kind,
+    channel: channel && channel.id,
+    via: null,
+    url: null,
+    attachMs: null,
+    playingMs: null,
+    runningMs: null,
+  };
+  startLog.push(starting);
+  if (startLog.length > START_LOG_SIZE) startLog.shift();
+}
+
+// Relay streams carry a webOS media pipeline option (undocumented; its keys are in the TV's libpf). By
+// default the pipeline prerolls a live stream for ~4 s after the first frame; with a buffering minimum of
+// 0 it starts at once: a cold multicast start went from ~5.5 s to ~2.5 s on the G5, without stalls.
+const MP2T = 'video/mp2t';
+const RELAY_OPTION = { option: { bufferControl: { userBufferCtrl: true, bufferingMinTime: 0 } } };
+const relayType = () =>
+  window.PalmServiceBridge ? MP2T + ';mediaOption=' + encodeURIComponent(JSON.stringify(RELAY_OPTION)) : MP2T;
+
 function attach(url, type) {
   clearTimeout(retryTimer);
   retryTimer = 0;
   stuckTicks = 0;
   audioApplied = false;
   audioIndex = 0;
+  if (url && starting) {
+    starting.url = url;
+    starting.via = type.indexOf(MP2T) !== 0 ? 'hls' : url.indexOf('/hls?') >= 0 ? 'relay-hls' : 'relay';
+    starting.attachMs = Date.now() - starting.t0;
+  }
   video.pause();
   while (video.firstChild) video.removeChild(video.firstChild);
   video.removeAttribute('src');
@@ -70,11 +108,13 @@ function load() {
     attach(ch.hls, 'application/vnd.apple.mpegurl');
     return;
   }
-  attach(null);
+  // Stop the old stream while the relay service is still starting; once it runs, the new stream follows
+  // at once, and an empty load in between would only set up the pipeline twice.
+  if (!relay.isReady()) attach(null);
   relay.ready().then(
     () => {
       if (channel !== ch) return;
-      attach(viaHls ? relay.hlsUrl(ch.hls, want) : relay.url(streamId(ch), pid), 'video/mp2t');
+      attach(viaHls ? relay.hlsUrl(ch.hls, want) : relay.url(streamId(ch), pid), relayType());
     },
     (e) => {
       console.warn('[init7tv] ' + e.message);
@@ -83,8 +123,9 @@ function load() {
   );
 }
 
-function play(ch) {
-  if (ch !== channel) {
+function play(ch, kind) {
+  const tune = ch !== channel;
+  if (tune) {
     pendingAudio = null; // a menu choice only applies to the channel it was made on
     filterFails = 0;
     filterGaveUp = false;
@@ -93,6 +134,7 @@ function play(ch) {
   }
   channel = ch;
   retries = 0;
+  logStart(kind || (tune ? 'tune' : 'reload'));
   onState('loading');
   load();
 }
@@ -111,7 +153,10 @@ function scheduleRetry(reason) {
     onTracks();
   }
   onState('retry');
-  retryTimer = setTimeout(load, delay);
+  retryTimer = setTimeout(() => {
+    logStart('retry');
+    load();
+  }, delay);
 }
 
 function tracks() {
@@ -157,6 +202,7 @@ function initialTrack() {
 // Plays track `i` (> 0) of the running channel without a pipeline switch: reload via the relay.
 function reloadWithTrack(i) {
   pendingAudio = i;
+  logStart('audio');
   onState('loading');
   load();
 }
@@ -181,7 +227,18 @@ function loadTrackInfo(ch, want) {
   );
 }
 
+video.addEventListener('timeupdate', () => {
+  if (starting && starting.playingMs !== null && video.currentTime > runBase + 0.05) {
+    starting.runningMs = Date.now() - starting.t0;
+    starting = null;
+  }
+});
+
 video.addEventListener('playing', () => {
+  if (starting && starting.playingMs === null) {
+    starting.playingMs = Date.now() - starting.t0;
+    runBase = video.currentTime;
+  }
   retries = 0;
   stuckTicks = 0;
   onState('playing');
@@ -247,14 +304,15 @@ export const player = {
   },
   resume() {
     filterGaveUp = false; // the app was away for a while: try the remembered track again
-    if (channel) play(channel);
+    if (channel) play(channel, 'resume');
   },
   // Restarts the current stream by hand (menu entry), keeping the chosen audio track.
   reload() {
     if (!channel) return;
     if (pendingAudio === null && audioIndex) pendingAudio = audioIndex;
-    play(channel);
+    play(channel, 'reload');
   },
+  startLog,
   set onState(fn) {
     onState = fn;
   },

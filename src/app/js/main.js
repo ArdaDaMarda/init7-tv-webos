@@ -322,6 +322,6 @@ setInterval(() => {
 }, 30000);
 
 // Debug handle for the web inspector (see CONTRIBUTING.md → Debugging).
-window.App = { version: APP_VERSION, player, channels, epg, settings, keyLog, tune };
+window.App = { version: APP_VERSION, player, channels, epg, settings, keyLog, startLog: player.startLog, tune };
 
 start();
