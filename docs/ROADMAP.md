@@ -19,8 +19,14 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
 
 - [ ] A different language really plays: **13 arte D** → ▶ → Audio → "Français", in sync? (SRF 1 is a poor test:
       its `eng` track often carries German.)
-- [ ] No screensaver after ~15 min; a multicast channel stays stable and in lip sync for 30+ min (the first long
-      watch without the player's pre-roll).
+- [x] A multicast channel stays stable and in lip sync for 30+ min without the player's pre-roll, with no
+      screensaver and no remote input (ZDFneo, 37 min: no retry or stall, the clock kept pace with real time, relay
+      `dropped` 0).
+- [x] Fast zapping with the player emptied before each relay stream: 30 changes in 52 s, HLS and multicast mixed.
+      No retry or hang; multicast 2.4 – 5.9 s, HLS 1.3 – 1.8 s until the picture moves; relay `dropped` 0.
+- [ ] Zap for longer and watch for the black screen with a spinner (seen once without `attach(null)`, not
+      reproduced). If it comes back, read `App.startLog` and `/stats` before anything resets them.
+- [ ] Provoke a retry (unplug the network ~10 s): the player stays empty for the retry delay, then recovers by itself.
 - [ ] Guide follows schedule changes over a day.
 - [ ] Does any channel's PMT span two UDP datagrams? The audio filter would pass the original PMT for that moment.
 - [ ] Provoke the audio fallback and the segment retry.

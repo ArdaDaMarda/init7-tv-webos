@@ -83,7 +83,24 @@ test('a single-track stream that fails twice falls back to the default track', a
   assert.equal(player.audioInfo().index, 2);
 });
 
-test('relay streams start with a single load and the low-buffer media option; HLS keeps its type', async () => {
+test('a retry leaves the player empty until the stream is attached again, HLS too', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { player } = await import('../src/app/js/player.js');
+  const ch = { id: '233.50.230.5:5000', hls: 'https://api.tv.init7.net/ch5/index.m3u8' };
+  player.play(ch);
+  assert.equal(src(), ch.hls);
+
+  const loads = video.loads;
+  fire('error');
+  assert.equal(src(), null);
+  assert.equal(video.loads - loads, 1);
+  t.mock.timers.tick(999);
+  assert.equal(src(), null);
+  t.mock.timers.tick(1);
+  assert.equal(src(), ch.hls);
+});
+
+test('relay streams start after an empty load, with the low-buffer media option; HLS keeps its type', async () => {
   const { player } = await import('../src/app/js/player.js');
   const type = () => video.firstChild && video.firstChild.type;
   player.play({ id: '233.50.230.3:5000', hls: 'https://api.tv.init7.net/ch3/index.m3u8' });
@@ -92,7 +109,7 @@ test('relay streams start with a single load and the low-buffer media option; HL
   const loads = video.loads;
   player.play({ id: '233.50.230.4:5000', hls: null });
   await settle();
-  assert.equal(video.loads - loads, 1); // the relay is running: no empty load before the stream
+  assert.equal(video.loads - loads, 2); // the player is emptied before the stream, even with the relay running
   assert.match(type(), /^video\/mp2t;mediaOption=/);
   const option = JSON.parse(decodeURIComponent(type().split('mediaOption=')[1]));
   assert.deepEqual(option.option.bufferControl, { userBufferCtrl: true, bufferingMinTime: 0 });

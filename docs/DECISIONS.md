@@ -56,9 +56,11 @@ HLS strips the purpose descriptors (audio description, clean audio), so labels a
   - reloads and audio switches (`?audio=`, `/hls`) are neither faster nor slower with it.
 - **`playing` is not the start.** On webOS it fires at the first frame (`readyState` 2); the picture moves only
   once `currentTime` advances. `App.startLog` records both (`playingMs`, `runningMs`); use `runningMs`.
-- **One pipeline setup per start.** Once the relay is running, a relay stream is attached directly, without first
-  emptying the player (`attach(null)`), which set up the TV's media pipeline twice. Only while the relay service is
-  still starting is the player emptied first, so the old channel doesn't keep playing. Not measured on its own.
+- **Empty the player before every relay stream** (`attach(null)`, then the stream). Skipping it saves a second
+  `load()` but no measured start time. After it was skipped, quick zapping once left every channel (HLS too) black
+  with a spinner for 20+ s, and the retries didn't help. Going to the background (`suspend()` → `attach(null)`)
+  fixed it. Not reproduced, so the cause may also be `bufferingMinTime: 0`. As a safety net, a retry (error,
+  stall, end) empties the player for its whole delay (≥ 1 s), on HLS and relay streams alike.
 - <a name="stream-buffer"></a>**Burst of the last 6 s.** The relay keeps the last 6 s of the current channel
   (≤ 24 MB) and sends them to every new connection at once, so the player has a keyframe and enough data right
   away: a reload or audio switch on a multicast channel takes ~1.1 s until the picture moves, against 2 – 3.5 s for

@@ -108,9 +108,9 @@ function load() {
     attach(ch.hls, 'application/vnd.apple.mpegurl');
     return;
   }
-  // Stop the old stream while the relay service is still starting; once it runs, the new stream follows
-  // at once, and an empty load in between would only set up the pipeline twice.
-  if (!relay.isReady()) attach(null);
+  // Empty the player before every relay stream. Without this step, quick zapping once left the player
+  // black with a spinner, HLS included, until the app went to the background (see DECISIONS.md).
+  attach(null);
   relay.ready().then(
     () => {
       if (channel !== ch) return;
@@ -152,6 +152,10 @@ function scheduleRetry(reason) {
     actions.toast('Audio track not available, playing the default track');
     onTracks();
   }
+  // Empty the player for the whole delay (at least 1 s), not just between two loads. After quick zapping
+  // the player once stayed black with a spinner, HLS included, and retries that only swapped the source
+  // didn't help. Going to the background, which empties the player, did.
+  attach(null);
   onState('retry');
   retryTimer = setTimeout(() => {
     logStart('retry');
