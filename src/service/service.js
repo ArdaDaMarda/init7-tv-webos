@@ -6,10 +6,12 @@ const http = require('http');
 const https = require('https');
 const { parse: parseUrl, resolve: resolveUrl } = require('url');
 const core = require('./relay-core');
-const { backlog, payload, parseUdpPath, parsePmt, createAudioFilter, createStreamBuffer } = core;
+const { backlog, payload, parseUdpPath, createPmtScanner, parsePmt, createAudioFilter, createStreamBuffer } = core;
 const { name: SERVICE_ID } = require('./package.json'); // written by the build: <app id>.relay
 
 const PORT = 8077;
+// Batch size when flushing the multicast burst buffer to a new client (avoids a single 24 MB Buffer.concat).
+const BURST_BATCH = 256 * 1024;
 // A player that stops reading while keeping the connection open would make the relay buffer the live
 // stream without limit. Past this backlog (about 20 s of HD) the client is dropped; the app reconnects.
 const MAX_BACKLOG = 32 * 1024 * 1024;
@@ -41,6 +43,8 @@ const service = new Service(SERVICE_ID);
 const stats = { started: Date.now(), clients: 0, requests: 0, packets: 0, bytes: 0, dropped: 0, lastError: null };
 const feeds = new Map(); // '<group>:<port>' -> feed, see openFeed
 let server = null;
+let listenPort = 0;
+let serverWaiters = null; // callbacks waiting while server.listen() is in flight
 let keepAlive = null;
 let subscribers = 0;
 
@@ -210,17 +214,34 @@ function handle(req, res) {
 
   stats.clients++;
   res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-cache', Connection: 'close' });
-  // The buffered seconds first, in one write (filtered chunk by chunk, as the filter expects whole datagrams).
+  // The buffered seconds first, flushed in modest batches to avoid a single 24 MB contiguous allocation
+  // (filtered chunk by chunk, as the filter expects whole datagrams).
   const recent = feed.buffer.chunks();
   if (recent.length) {
-    const burst = Buffer.concat(filter ? recent.map(filter) : recent);
-    rec.burstBytes = burst.length;
+    let burstBytes = 0;
+    let batch = [];
+    let batchBytes = 0;
+    const flushBatch = () => {
+      if (!batch.length) return;
+      res.write(batch.length === 1 ? batch[0] : Buffer.concat(batch, batchBytes));
+      batch = [];
+      batchBytes = 0;
+    };
+    for (const chunk of recent) {
+      const data = filter ? filter(chunk) : chunk;
+      if (!data.length) continue;
+      burstBytes += data.length;
+      batch.push(data);
+      batchBytes += data.length;
+      if (batchBytes >= BURST_BATCH) flushBatch();
+    }
+    flushBatch();
+    rec.burstBytes = burstBytes;
     rec.burstMs = feed.buffer.ms();
-    logData(rec, burst.length);
-    res.write(burst);
+    if (burstBytes) logData(rec, burstBytes);
   }
   feed.clients.add(client);
-  req.on('close', () => close());
+  res.on('close', () => close());
 }
 
 // GET of an Init7 URL into a Buffer: cb(err, body, finalUrl). Follows redirects within Init7's hosts.
@@ -328,6 +349,7 @@ function serveHls(target, req, res, rec) {
       return;
     }
     const data = filter ? filter(segment) : segment;
+    if (!data.length) return;
     logData(rec, data.length);
     res.write(data);
   };
@@ -360,12 +382,15 @@ function serveHls(target, req, res, rec) {
         return;
       }
       const urls = core.parsePlaylist(body.toString('utf8'), finalUrl);
-      if (!urls.length && !failed(new Error('empty playlist'))) return;
+      if (!urls.length) {
+        if (failed(new Error('empty playlist'))) timer = setTimeout(poll, HLS_POLL_MS);
+        return;
+      }
       next(core.newSegments(urls, seen, HLS_START_SEGMENTS));
     });
   };
   stats.clients++;
-  req.on('close', () => stop());
+  res.on('close', () => stop());
   poll();
 }
 
@@ -373,17 +398,22 @@ function serveHls(target, req, res, rec) {
 // the PMT ({ audio: [{ pid, codec, lang, purpose, channels }] }). The multicast streams keep the
 // broadcasters' descriptors (audio description, clean audio, ...), which Init7's HLS remux drops.
 function describe({ group, port }, res) {
-  // The running channel's buffer already holds PMTs (they repeat every ~100 ms), so no second join is
-  // needed. The first ~1 MB is plenty.
+  // The running channel's buffer already holds PMTs (they repeat every ~100 ms), so scan it
+  // incrementally without joining a second time or concatenating megabytes.
   const feed = feeds.get(group + ':' + port);
-  const known = feed && feed.buffer.bytes() ? parsePmt(Buffer.concat(feed.buffer.chunks().slice(0, 800))) : null;
-  if (known) {
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
-    res.end(JSON.stringify({ audio: known }));
-    return;
+  if (feed && feed.buffer.bytes()) {
+    const scan = createPmtScanner();
+    for (const chunk of feed.buffer.chunks()) {
+      const known = scan(chunk);
+      if (known) {
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+        res.end(JSON.stringify({ audio: known }));
+        return;
+      }
+    }
   }
   const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-  const chunks = [];
+  const scan = createPmtScanner();
   let size = 0;
   let done = false;
   const finish = (result) => {
@@ -396,16 +426,15 @@ function describe({ group, port }, res) {
       // socket may never have joined
     }
     sock.close();
+    if (!result || res.destroyed) return;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
     res.end(JSON.stringify(result));
   };
   const timer = setTimeout(() => finish({ audio: null, error: 'timeout' }), 4000);
+  res.on('close', () => finish(null));
   sock.on('message', (buf) => {
-    chunks.push(payload(buf));
     size += buf.length;
-    // PAT/PMT repeat every ~100 ms; check every 20 datagrams, give up after ~4 MB.
-    if (chunks.length % 20 !== 0) return;
-    const audio = parsePmt(Buffer.concat(chunks));
+    const audio = scan(payload(buf));
     if (audio) finish({ audio });
     else if (size > 4e6) finish({ audio: null, error: 'no PMT found' });
   });
@@ -420,14 +449,41 @@ function describe({ group, port }, res) {
 }
 
 function ensureServer(cb) {
-  if (server) return cb(null);
-  server = http.createServer(handle);
-  server.on('error', (e) => {
-    stats.lastError = String(e);
-    server = null;
-    cb(e);
-  });
-  server.listen(PORT, '127.0.0.1', () => cb(null));
+  if (server && listenPort) return cb(null, listenPort);
+  if (serverWaiters) {
+    serverWaiters.push(cb);
+    return;
+  }
+  serverWaiters = [cb];
+  const resolve = (err, port) => {
+    const waiters = serverWaiters || [];
+    serverWaiters = null;
+    waiters.forEach((w) => w(err, port));
+  };
+  const tryListen = (port, allowFallback) => {
+    const srv = http.createServer(handle);
+    const onStartupError = (e) => {
+      if (allowFallback && e.code === 'EADDRINUSE') {
+        tryListen(0, false);
+        return;
+      }
+      stats.lastError = String(e);
+      server = null;
+      listenPort = 0;
+      resolve(e);
+    };
+    srv.once('error', onStartupError);
+    srv.listen(port, '127.0.0.1', () => {
+      srv.removeListener('error', onStartupError);
+      srv.on('error', (e) => {
+        stats.lastError = String(e);
+      });
+      server = srv;
+      listenPort = srv.address().port;
+      resolve(null, listenPort);
+    });
+  };
+  tryListen(PORT, true);
 }
 
 // The app subscribes to "start"; the open subscription plus an activity keep the service alive
@@ -435,7 +491,7 @@ function ensureServer(cb) {
 service.register(
   'start',
   (message) => {
-    ensureServer((err) => {
+    ensureServer((err, port) => {
       if (err) {
         message.respond({ returnValue: false, errorText: String(err) });
         return;
@@ -446,7 +502,7 @@ service.register(
           keepAlive = activity;
         });
       }
-      message.respond({ returnValue: true, port: PORT, subscribed: !!message.isSubscription });
+      message.respond({ returnValue: true, port, subscribed: !!message.isSubscription });
     });
   },
   () => {
@@ -461,9 +517,11 @@ service.register(
       server.close();
       server = null;
     }
+    listenPort = 0;
+    serverWaiters = null;
   },
 );
 
 service.register('stats', (message) => {
-  message.respond(Object.assign({ returnValue: true, listening: !!server }, stats));
+  message.respond(Object.assign({ returnValue: true, listening: !!server, port: listenPort }, stats));
 });

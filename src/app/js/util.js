@@ -76,8 +76,11 @@ export function langName(code) {
   return LANG_NAMES[String(code || '').toLowerCase()] || (code ? String(code).toUpperCase() : 'Unknown');
 }
 
+// Codes that don't name a real language: miscellaneous, multiple, undetermined, no linguistic content,
+// audio description and the ISO 639 local-use range qaa-qtz (e.g. "qks" for clear speech).
+export const isSpecialLanguage = (code) => /^(mis|mul|und|zxx|nar|q[a-t][a-z])$/i.test(code || '');
+
 // Tracks that should never become the remembered default language.
 export function isRealLanguage(code) {
-  const c = String(code || '').toLowerCase();
-  return !!c && !['nar', 'qad', 'mul', 'qaa', 'und'].includes(c);
+  return !!code && !isSpecialLanguage(code);
 }

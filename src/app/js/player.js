@@ -7,7 +7,7 @@ import { lunaCall } from './luna.js';
 import { relay } from './relay.js';
 import { settings } from './settings.js';
 import { cachedTrackInfo, fetchTrackInfo, labelText, matchesPlayer, trackLabel } from './tracks.js';
-import { isRealLanguage } from './util.js';
+import { isRealLanguage, langName } from './util.js';
 
 const video = document.getElementById('video');
 // The relay can deliver an HLS channel with a single audio track (only on the TV, where the relay runs).
@@ -75,6 +75,7 @@ const relayType = () =>
 function attach(url, type) {
   clearTimeout(retryTimer);
   retryTimer = 0;
+  lastTime = -1;
   stuckTicks = 0;
   audioApplied = false;
   audioIndex = 0;
@@ -197,9 +198,15 @@ function initialTrack() {
   if (pendingAudio !== null) return Math.min(pendingAudio, trackLangs.length - 1);
   if (filterGaveUp) return 0;
   const pref = settings.get('audioLang');
-  if (!pref) return 0;
-  const candidates = trackLangs.map((l, i) => i).filter((i) => trackLangs[i] === pref);
-  const main = candidates.find((i) => !trackInfo || !trackInfo[i].purpose);
+  if (!pref || !isRealLanguage(pref)) return 0;
+  const target = langName(pref);
+  const candidates = trackLangs
+    .map((_, i) => i)
+    .filter((i) => {
+      const code = [trackInfo && trackInfo[i] && trackInfo[i].lang, trackLangs[i]].find(isRealLanguage);
+      return !!code && langName(code) === target;
+    });
+  const main = candidates.find((i) => !trackInfo || !trackInfo[i] || !trackInfo[i].purpose);
   return main !== undefined ? main : candidates.length ? candidates[0] : 0;
 }
 
@@ -274,8 +281,10 @@ video.addEventListener('playing', () => {
 // Plays the given audio track by reloading the stream with it (see the note on audioIndex).
 function selectAudio(i) {
   if (!channel || i < 0 || i >= trackLangs.length || i === activeIndex()) return;
-  // Audio description or multilingual tracks must not become the default language for other channels.
-  if (isRealLanguage(trackLangs[i])) settings.set('audioLang', trackLangs[i]);
+  // Audio description, clean audio or special-code tracks must not become the default language for other channels.
+  const info = trackInfo && trackInfo[i];
+  const code = info ? (info.purpose ? '' : info.lang || trackLangs[i]) : trackLangs[i];
+  if (isRealLanguage(code)) settings.set('audioLang', code);
   filterFails = 0;
   filterGaveUp = false;
   reloadWithTrack(i);

@@ -198,3 +198,21 @@ test('/hls answers 502 when the stream has no such audio track', async () => {
   await until(() => c.ended, 'the answer');
   assert.equal(c.status, 502);
 });
+
+test('/hls keeps its seen set across an empty playlist glitch instead of re-sending old segments', async () => {
+  const base = 'https://four.init7.net/ch/';
+  const playlists = [playlist(['s1', 's2', 's3']), '#EXTM3U\n', playlist(['s2', 's3', 's4'])];
+  let step = 0;
+  remote.set(base + 'index.m3u8', () => playlists[Math.min(step++, playlists.length - 1)]);
+  for (let n = 1; n <= 4; n++) remote.set(base + 's' + n + '.ts', () => segment(n));
+
+  const c = open(hlsPath(1, base + 'index.m3u8'));
+  await until(() => c.body.length >= 12 * 188, 'the next segment after an empty playlist');
+  assert.deepEqual(
+    packets(c.body)
+      .filter((p) => p.pid === VIDEO)
+      .map((p) => p.tag),
+    [2, 3, 4],
+  );
+  c.req.destroy();
+});

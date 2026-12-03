@@ -1,7 +1,7 @@
 // Audio track descriptions. webOS only reports a language code per track and Init7's HLS drops the
 // broadcasters' descriptors, so the relay reads them from the channel's multicast PMT (/info/<group>).
 import { relay } from './relay.js';
-import { langName } from './util.js';
+import { isSpecialLanguage, langName } from './util.js';
 
 const TTL = 30 * 60000;
 const cache = new Map(); // channel id -> { audio, time }
@@ -22,13 +22,14 @@ export const cachedTrackInfo = (channelId) => {
   return hit && Date.now() - hit.time < TTL ? hit.audio : null;
 };
 
-// Codes that don't name a real language: miscellaneous, multiple, undetermined and the ISO 639
-// local-use range qaa–qtz (e.g. "qks" for clear speech). Broadcasters use them for special tracks,
-// while Init7's HLS remux relabels the same tracks as "de".
-const isSpecial = (code) => /^(mis|mul|und|zxx|nar|q[a-t][a-z])$/i.test(code || '');
-
 const sameLang = (a, b) =>
-  !a || !b || isSpecial(a) || isSpecial(b) || a === b || langName(a) === langName(b) || a.slice(0, 2) === b.slice(0, 2);
+  !a ||
+  !b ||
+  isSpecialLanguage(a) ||
+  isSpecialLanguage(b) ||
+  a === b ||
+  langName(a) === langName(b) ||
+  a.slice(0, 2) === b.slice(0, 2);
 
 // The multicast description only applies if it lines up with what the player reports
 // (HLS is a remux of the multicast stream; same tracks in the same order expected).
@@ -55,7 +56,7 @@ function codecLabel(t) {
 // nothing better is known.
 export function trackLabel(playerLang, info) {
   const pmtLang = info && info.lang;
-  const lang = [pmtLang, playerLang].find((c) => c && !isSpecial(c)) || pmtLang || playerLang;
+  const lang = [pmtLang, playerLang].find((c) => c && !isSpecialLanguage(c)) || pmtLang || playerLang;
   return {
     name: langName(lang),
     purpose: (info && PURPOSE[info.purpose]) || '',

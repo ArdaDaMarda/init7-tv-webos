@@ -21,7 +21,10 @@ test('langName maps DVB codes', () => {
   assert.equal(langName(''), 'Unknown');
 });
 
-test('audio description / multilingual tracks are not real languages', () => {
+test('audio description / multilingual / special tracks are not real languages', () => {
   assert.ok(isRealLanguage('deu'));
-  for (const c of ['NAR', 'qad', 'mul', 'qaa', 'und', '', undefined]) assert.ok(!isRealLanguage(c), String(c));
+  assert.ok(isRealLanguage('en'));
+  for (const c of ['NAR', 'qad', 'qks', 'qtz', 'mis', 'mul', 'qaa', 'und', 'zxx', '', undefined]) {
+    assert.ok(!isRealLanguage(c), String(c));
+  }
 });

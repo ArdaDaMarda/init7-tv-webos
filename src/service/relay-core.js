@@ -115,22 +115,53 @@ function pmtPidFromPat(pat) {
   return -1;
 }
 
+// Incremental PAT/PMT scanner for a live MPEG-TS stream (one UDP datagram at a time).
+// Feed chunks to `scan(chunk)`; returns `audioStreams(pmt)` as soon as a complete PMT is seen, else null.
+function createPmtScanner() {
+  let pmtPid = -1;
+  let pmtBuf = null; // { sec, need } while assembling a multi-packet PMT
+  return (chunk) => {
+    for (let i = 0; i + 188 <= chunk.length; i += 188) {
+      if (chunk[i] !== 0x47) continue;
+      const pid = ((chunk[i + 1] & 0x1f) << 8) | chunk[i + 2];
+      const pusi = (chunk[i + 1] & 0x40) !== 0;
+      if (pid === 0 && pusi && pmtPid < 0) {
+        pmtPid = pmtPidFromPat(readSection(chunk, i, 0));
+        continue;
+      }
+      if (pmtPid < 0 || pid !== pmtPid) continue;
+      if (pusi) {
+        const first = packetPayload(chunk, i);
+        if (!first || 1 + first[0] >= first.length) {
+          pmtBuf = null;
+          continue;
+        }
+        const sec = Buffer.from(first.subarray(1 + first[0]));
+        const need = sec.length >= 3 ? 3 + (((sec[1] & 0x0f) << 8) | sec[2]) : -1;
+        pmtBuf = { sec, need };
+      } else {
+        if (!pmtBuf) continue;
+        const more = packetPayload(chunk, i);
+        if (more) pmtBuf.sec = Buffer.concat([pmtBuf.sec, more]);
+        if (pmtBuf.need < 0 && pmtBuf.sec.length >= 3) {
+          pmtBuf.need = 3 + (((pmtBuf.sec[1] & 0x0f) << 8) | pmtBuf.sec[2]);
+        }
+      }
+      if (pmtBuf.need >= 3 && pmtBuf.sec.length >= pmtBuf.need) {
+        const section = pmtBuf.sec.subarray(0, pmtBuf.need);
+        pmtBuf = null;
+        if (section[0] === 0x02) return audioStreams(section);
+      }
+    }
+    return null;
+  };
+}
+
 // Describes the audio streams of an MPEG-TS sample from its PAT and PMT, in PMT order:
 // [{ pid, codec, lang, purpose, channels }]. Returns null until both tables have been seen.
 // purpose: 'description' | 'clear' | 'spoken-subtitles' | 'music-effects' | null
 function parsePmt(ts) {
-  let pmtPid = -1;
-  for (let i = 0; i + 188 <= ts.length; i += 188) {
-    if (ts[i] !== 0x47 || !(ts[i + 1] & 0x40)) continue;
-    const pid = ((ts[i + 1] & 0x1f) << 8) | ts[i + 2];
-    if (pid === 0 && pmtPid < 0) {
-      pmtPid = pmtPidFromPat(readSection(ts, i, 0));
-    } else if (pid === pmtPid) {
-      const pmt = readSection(ts, i, pid);
-      if (pmt && pmt[0] === 0x02) return audioStreams(pmt);
-    }
-  }
-  return null;
+  return createPmtScanner()(ts);
 }
 
 function audioStreams(pmt) {
@@ -204,16 +235,34 @@ function rewritePmt(pmt, keepPid) {
   };
 }
 
-// One TS packet carrying a whole PSI section, reusing the original header (PID, continuity counter).
-function psiPacket(header, section) {
-  if (section.length > 183) return null;
-  const p = Buffer.alloc(188, 0xff);
-  header.copy(p, 0, 0, 4);
-  p[1] |= 0x40; // payload_unit_start
-  p[3] = (p[3] & 0xcf) | 0x10; // payload only, no adaptation field
-  p[4] = 0; // pointer_field
-  section.copy(p, 5);
-  return p;
+// One or more TS packets carrying a PSI section, reusing the original header (PID, scrambling)
+// and assigning consecutive continuity counters starting at `cc`. Returns { packets, nextCc }.
+function psiPackets(header, section, cc) {
+  const packets = [];
+  let offset = 0;
+  let first = true;
+  while (offset < section.length) {
+    const p = Buffer.alloc(188, 0xff);
+    header.copy(p, 0, 0, 4);
+    if (first) {
+      p[1] |= 0x40; // payload_unit_start
+      p[3] = (header[3] & 0xc0) | 0x10 | (cc & 0x0f); // payload only, no adaptation field
+      p[4] = 0; // pointer_field
+      const n = Math.min(183, section.length - offset);
+      section.copy(p, 5, offset, offset + n);
+      offset += n;
+      first = false;
+    } else {
+      p[1] &= ~0x40;
+      p[3] = (header[3] & 0xc0) | 0x10 | (cc & 0x0f);
+      const n = Math.min(184, section.length - offset);
+      section.copy(p, 4, offset, offset + n);
+      offset += n;
+    }
+    cc = (cc + 1) & 0x0f;
+    packets.push(p);
+  }
+  return { packets, nextCc: cc };
 }
 
 // Stateful filter for a live MPEG-TS stream that keeps only the audio stream `keepPid`: the PMT is
@@ -222,31 +271,65 @@ function psiPacket(header, section) {
 function createAudioFilter(keepPid) {
   let pmtPid = -1;
   let drop = null; // audio PIDs to remove, known after the first PMT
-  let skipContinuation = false; // the PMT start was replaced, so its continuation packets go too
+  let ready = false; // nothing is forwarded until the first PAT and PMT have been processed
+  let pmtBuf = null; // { header, raw, sec, need } while assembling a (possibly multi-packet) PMT
+  let pmtCc = -1;
   return (chunk) => {
     const out = [];
     for (let i = 0; i + 188 <= chunk.length; i += 188) {
       if (chunk[i] !== 0x47) continue;
       const pid = ((chunk[i + 1] & 0x1f) << 8) | chunk[i + 2];
       const pusi = (chunk[i + 1] & 0x40) !== 0;
-      if (pid === 0 && pusi && pmtPid < 0) pmtPid = pmtPidFromPat(readSection(chunk, i, 0));
-      if (pid === pmtPid && pmtPid >= 0) {
-        if (!pusi) {
-          if (!skipContinuation) out.push(chunk.subarray(i, i + 188));
-          continue;
-        }
-        const sec = readSection(chunk, i, pid);
-        const rewritten = sec && sec[0] === 0x02 ? rewritePmt(sec, keepPid) : null;
-        const packet = rewritten && psiPacket(chunk.subarray(i, i + 4), rewritten.section);
-        skipContinuation = !!packet;
-        if (packet) {
-          drop = rewritten.drop;
-          out.push(packet);
+      if (pid === 0 && pusi) {
+        if (pmtPid < 0) pmtPid = pmtPidFromPat(readSection(chunk, i, 0));
+        if (pmtPid >= 0) out.push(chunk.subarray(i, i + 188));
+        continue;
+      }
+      if (pmtPid < 0) continue;
+      if (pid === pmtPid) {
+        if (pusi) {
+          const first = packetPayload(chunk, i);
+          if (!first || 1 + first[0] >= first.length) {
+            pmtBuf = null;
+            if (ready) out.push(chunk.subarray(i, i + 188));
+            continue;
+          }
+          const sec = Buffer.from(first.subarray(1 + first[0]));
+          const need = sec.length >= 3 ? 3 + (((sec[1] & 0x0f) << 8) | sec[2]) : -1;
+          pmtBuf = {
+            header: Buffer.from(chunk.subarray(i, i + 4)),
+            raw: [Buffer.from(chunk.subarray(i, i + 188))],
+            sec,
+            need,
+          };
         } else {
-          out.push(chunk.subarray(i, i + 188)); // unexpected PMT layout: pass through unchanged
+          if (!pmtBuf) continue;
+          pmtBuf.raw.push(Buffer.from(chunk.subarray(i, i + 188)));
+          const more = packetPayload(chunk, i);
+          if (more) pmtBuf.sec = Buffer.concat([pmtBuf.sec, more]);
+          if (pmtBuf.need < 0 && pmtBuf.sec.length >= 3) {
+            pmtBuf.need = 3 + (((pmtBuf.sec[1] & 0x0f) << 8) | pmtBuf.sec[2]);
+          }
+        }
+        if (pmtBuf.need >= 3 && pmtBuf.sec.length >= pmtBuf.need) {
+          const { header, raw, sec, need } = pmtBuf;
+          pmtBuf = null;
+          const section = sec.subarray(0, need);
+          const rewritten = section[0] === 0x02 ? rewritePmt(section, keepPid) : null;
+          ready = true;
+          if (rewritten) {
+            drop = rewritten.drop;
+            if (pmtCc < 0) pmtCc = header[3] & 0x0f;
+            const res = psiPackets(header, rewritten.section, pmtCc);
+            pmtCc = res.nextCc;
+            for (const p of res.packets) out.push(p);
+          } else {
+            for (const p of raw) out.push(p); // keepPid not in PMT or unexpected table: pass through
+          }
         }
         continue;
       }
+      if (!ready) continue;
       if (drop && drop.has(pid)) continue;
       out.push(chunk.subarray(i, i + 188));
     }
@@ -295,6 +378,7 @@ module.exports = {
   parseHlsPath,
   parsePlaylist,
   newSegments,
+  createPmtScanner,
   parsePmt,
   crc32,
   rewritePmt,

@@ -22,6 +22,7 @@ function start() {
       waiters = [];
     } else {
       console.warn('[init7tv] relay service failed', msg);
+      port = 0;
       bridge = null; // allow a new attempt
     }
   };

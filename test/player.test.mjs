@@ -28,7 +28,8 @@ globalThis.PalmServiceBridge = class {
     this.onservicecallback(JSON.stringify({ returnValue: true, port: 8077 }));
   }
 };
-globalThis.fetch = async () => ({ json: async () => ({ audio: null }) }); // no track descriptions
+let infoResponse = () => ({ audio: null });
+globalThis.fetch = async (url) => ({ json: async () => infoResponse(url) }); // configurable track descriptions
 
 test('a single-track stream that fails twice falls back to the default track', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
@@ -141,4 +142,96 @@ test('the start log records how a stream started and how long it took', async ()
   await settle();
   assert.equal(player.startLog[player.startLog.length - 1].kind, 'reload');
   assert.equal(player.startLog[player.startLog.length - 1].playingMs, null); // not playing yet
+});
+
+test('remembered audio language matches across ISO 639-1 (HLS) and ISO 639-2 (multicast) codes', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  const { settings } = await import('../src/app/js/settings.js');
+  settings.set('audioLang', 'en');
+  infoResponse = () => ({
+    audio: [
+      { pid: 201, codec: 'MP2', lang: 'deu', purpose: null, channels: null },
+      { pid: 202, codec: 'MP2', lang: 'eng', purpose: null, channels: null },
+    ],
+  });
+  // Multicast channel reporting 3-letter DVB codes while preference was saved as 2-letter "en".
+  const mc = { id: '233.50.230.11:5000', hls: null };
+  player.play(mc);
+  await settle();
+  video.audioTracks = [{ language: 'deu' }, { language: 'eng' }];
+  fire('playing');
+  await settle();
+  await settle();
+  assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.11:5000?audio=202');
+
+  // Reverse: preference saved as "fra" matches an HLS channel reporting "fr".
+  settings.set('audioLang', 'fra');
+  infoResponse = () => ({ audio: null });
+  const hls = { id: '233.50.230.12:5000', hls: 'https://api.tv.init7.net/ch12/index.m3u8' };
+  player.play(hls);
+  video.audioTracks = [{ language: 'de' }, { language: 'fr' }];
+  fire('playing');
+  await settle();
+  assert.equal(src(), 'http://127.0.0.1:8077/hls?track=1&url=' + encodeURIComponent(hls.hls));
+});
+
+test('selecting a purpose or special-code track does not overwrite the remembered audio language', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  const { settings } = await import('../src/app/js/settings.js');
+  settings.set('audioLang', 'en');
+  infoResponse = () => ({
+    audio: [
+      { pid: 301, codec: 'MP2', lang: 'deu', purpose: null, channels: null },
+      { pid: 302, codec: 'MP2', lang: 'deu', purpose: 'description', channels: null },
+      { pid: 303, codec: 'MP2', lang: 'qks', purpose: 'clear', channels: null },
+    ],
+  });
+  const ch = { id: '233.50.230.13:5000', hls: 'https://api.tv.init7.net/ch13/index.m3u8' };
+  player.play(ch);
+  video.audioTracks = [{ language: 'de' }, { language: 'de' }, { language: 'de' }];
+  fire('playing');
+  await settle();
+  await settle();
+
+  // Audio description ("deu" with purpose) and clean audio ("qks") must not replace "en".
+  player.selectAudio(1);
+  assert.equal(settings.get('audioLang'), 'en');
+  player.selectAudio(2);
+  assert.equal(settings.get('audioLang'), 'en');
+
+  // Special code reported directly by the player without trackInfo must not replace "en".
+  infoResponse = () => ({ audio: null });
+  const ch2 = { id: '233.50.230.14:5000', hls: 'https://api.tv.init7.net/ch14/index.m3u8' };
+  player.play(ch2);
+  video.audioTracks = [{ language: 'de' }, { language: 'mis' }, { language: 'fr' }];
+  fire('playing');
+  await settle();
+  player.selectAudio(1);
+  assert.equal(settings.get('audioLang'), 'en');
+
+  // A normal language track still updates the remembered preference.
+  player.selectAudio(2);
+  assert.equal(settings.get('audioLang'), 'fr');
+});
+
+test('stall watchdog always allows a full 4 ticks after attach even when currentTime stays 0', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  // Fresh module instance so its top-level setInterval registers on this test's mocked timers.
+  const { player } = await import('../src/app/js/player.js?watchdog');
+  const ch1 = { id: '233.50.230.21:5000', hls: 'https://api.tv.init7.net/ch21/index.m3u8' };
+  const ch2 = { id: '233.50.230.22:5000', hls: 'https://api.tv.init7.net/ch22/index.m3u8' };
+
+  video.currentTime = 0;
+  player.play(ch1);
+  // Two ticks leave lastTime = 0 on ch1.
+  t.mock.timers.tick(6000);
+  assert.equal(src(), ch1.hls);
+
+  // Tune to ch2 while currentTime is still 0: attach() must reset lastTime so ch2 gets 4 full ticks.
+  player.play(ch2);
+  assert.equal(src(), ch2.hls);
+  t.mock.timers.tick(9000); // tick 1 sees 0 !== -1 (sets lastTime = 0), ticks 2 & 3 reach stuckTicks = 2
+  assert.equal(src(), ch2.hls);
+  t.mock.timers.tick(6000); // ticks 4 & 5 reach stuckTicks = 4 -> triggers retry (empties player)
+  assert.equal(src(), null);
 });

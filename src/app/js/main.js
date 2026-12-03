@@ -23,6 +23,15 @@ let spinnerTimer = 0;
 let numBuf = '';
 let numTimer = 0;
 let exitArmed = 0;
+const PRUNE_MS = 3600000;
+const LINEUP_MS = 6 * 3600000;
+const AUTH_RETRY_MS = 60000;
+let lastPrune = Date.now();
+let lastLineup = Date.now();
+let startTimer = 0;
+let startRunning = false;
+let authDenied = false;
+let epgPending = null;
 // Fast zapping: the first press switches at once; while presses keep coming, only the banner follows
 // and the stream starts once they pause, so the channels in between are never loaded.
 const ZAP_BURST = 400;
@@ -60,6 +69,7 @@ function activeList() {
 
 function tune(ch, opts = {}) {
   if (!ch) return;
+  cancelNumber();
   clearTimeout(zapTimer);
   zapTimer = 0;
   zapTarget = null;
@@ -91,7 +101,17 @@ function zap(dir) {
   zapTimer = setTimeout(() => tune(zapTarget), ZAP_SETTLE);
 }
 
+function cancelNumber() {
+  if (!numBuf) return;
+  clearTimeout(numTimer);
+  numTimer = 0;
+  numBuf = '';
+  numEl.classList.add('hidden');
+}
+
 function commitNumber() {
+  clearTimeout(numTimer);
+  numTimer = 0;
   const n = Number(numBuf);
   numBuf = '';
   numEl.classList.add('hidden');
@@ -176,10 +196,20 @@ function dispatch(k) {
     digit(d);
     return true;
   }
-  // The on-screen 123 keypad sends OK after the digits: switch right away instead of opening the list.
-  if (k === K.OK && numBuf) {
-    clearTimeout(numTimer);
-    commitNumber();
+  if (numBuf) {
+    // The on-screen 123 keypad sends OK after the digits: switch right away instead of opening the list.
+    if (k === K.OK) {
+      commitNumber();
+      return true;
+    }
+    if (k === K.BACK) {
+      cancelNumber();
+      return true;
+    }
+    cancelNumber();
+  }
+  if (k === K.OK && authDenied) {
+    start();
     return true;
   }
   return liveKey(k);
@@ -193,6 +223,12 @@ const HOLD_MS = 700;
 let okHold = null;
 let okDown = false; // OK is physically held (repeats arrive as further keydowns)
 
+function cancelOkHold() {
+  if (!okHold) return;
+  clearTimeout(okHold.timer);
+  okHold = null;
+}
+
 document.addEventListener('keydown', (e) => {
   const k = KEY_ALIASES[e.keyCode] || e.keyCode;
   keyLog.push(e.keyCode + (e.key ? ' ' + e.key : ''));
@@ -200,12 +236,17 @@ document.addEventListener('keydown', (e) => {
 
   const okContinued = k === K.OK && okDown;
   okDown = k === K.OK; // any other key means OK was released, even if its keyup got lost
+  if (k !== K.OK) cancelOkHold();
   if (k === K.OK && chlist.visible()) {
     e.preventDefault();
     // Ignore repeats of a press that began before the list opened.
     if (!okHold && !okContinued) {
       okHold = { fired: false };
       okHold.timer = setTimeout(() => {
+        if (!okHold || !chlist.visible()) {
+          okHold = null;
+          return;
+        }
         okHold.fired = true;
         chlist.toggleFav();
       }, HOLD_MS);
@@ -236,15 +277,18 @@ document.addEventListener('wheel', (e) => {
 });
 
 document.getElementById('video').addEventListener('click', () => {
-  if (!guide.visible() && !chlist.visible() && !menu.visible()) banner.show(player.current());
+  if (!guide.visible() && !chlist.visible() && !menu.visible() && player.current()) banner.show(player.current());
 });
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     player.suspend();
+  } else if (authDenied) {
+    start();
   } else {
     player.resume();
-    banner.show(player.current());
+    if (player.current()) banner.show(player.current());
+    housekeep();
   }
 });
 
@@ -273,53 +317,98 @@ async function loadChannels() {
   settings.set('lineup', list);
 }
 
+// Fetch the current 6-hour block first so the banner and channel list populate right away,
+// then prefetch the adjacent block(s) to fill the full [-1 h, +6 h] window.
+function epgWindow() {
+  if (epgPending) return epgPending;
+  const now = Date.now();
+  const clear = () => {
+    epgPending = null;
+  };
+  epgPending = epg
+    .ensure(now, now + 1)
+    .then(() => epg.ensure(now - 3600000, now + 6 * 3600000))
+    .then(clear, clear);
+  return epgPending;
+}
+
+function scheduleStart(ms) {
+  clearTimeout(startTimer);
+  startTimer = setTimeout(() => {
+    startTimer = 0;
+    if (!document.hidden) start();
+  }, ms);
+}
+
 async function start() {
-  relay.start();
-  // Start the last channel from cache immediately; the network checks run alongside.
-  const cached = settings.get('lineup');
-  if (cached && cached.length && !player.current()) {
-    channels.set(cached);
-    tune(startChannel());
-  }
-
-  // The guide data needs neither the authorisation check nor the lineup, so all three load side by side.
-  const epgWindow = () => epg.ensure(Date.now() - 3600000, Date.now() + 6 * 3600000);
-  epgWindow();
-  const lineup = loadChannels();
-  lineup.catch(() => {}); // awaited below; this only avoids an unhandled rejection if the check fails first
-
+  if (startRunning) return;
+  startRunning = true;
+  clearTimeout(startTimer);
+  startTimer = 0;
   try {
-    const auth = await api.allowed();
-    if (!auth.allowed) {
-      player.stop();
-      status.show(
-        `This connection (${auth.ip}) is not authorised for Init7 TV7.\nIt only works on an Init7 internet connection.`,
-      );
+    relay.start();
+    // Start the last channel from cache immediately; the network checks run alongside.
+    const cached = settings.get('lineup');
+    if (cached && cached.length && !player.current() && !authDenied) {
+      channels.set(cached);
+      tune(startChannel());
+    }
+
+    // The guide data needs neither the authorisation check nor the lineup, so all three load side by side.
+    if (!authDenied) epgWindow();
+    const lineup = authDenied ? null : loadChannels();
+    if (lineup) lineup.catch(() => {}); // awaited below; this only avoids an unhandled rejection if the check fails first
+
+    try {
+      const auth = await api.allowed();
+      if (!auth.allowed) {
+        authDenied = true;
+        player.stop();
+        banner.hide();
+        status.show(
+          `This connection (${auth.ip}) is not authorised for Init7 TV7.\nIt only works on an Init7 internet connection.\nRetrying automatically — press OK to retry now.`,
+        );
+        scheduleStart(AUTH_RETRY_MS);
+        return;
+      }
+      authDenied = false;
+      await (lineup || loadChannels());
+      lastLineup = Date.now();
+    } catch (e) {
+      console.warn('[init7tv] start failed', e);
+      if (!player.current()) status.show('Init7 TV server not reachable.\nRetrying…');
+      scheduleStart(10000);
       return;
     }
-    await lineup;
-  } catch (e) {
-    console.warn('[init7tv] start failed', e);
-    if (!player.current()) status.show('Init7 TV server not reachable.\nRetrying…');
-    setTimeout(start, 10000);
-    return;
+    status.hide();
+    const cur = player.current();
+    const fresh = cur && channels.byId(cur.id);
+    if (!fresh || fresh.hls !== cur.hls || fresh.stream !== cur.stream) tune(fresh || startChannel());
+    epgWindow(); // no-op unless the first attempt failed or was skipped while authDenied
+  } finally {
+    startRunning = false;
   }
-  status.hide();
-  const cur = player.current();
-  const fresh = cur && channels.byId(cur.id);
-  if (!fresh || fresh.hls !== cur.hls) tune(fresh || startChannel());
-  epgWindow(); // no-op unless the first attempt failed
 }
 
 // Housekeeping: clock/progress refresh, keep the EPG ahead of "now", reload the lineup.
-let ticks = 0;
-setInterval(() => {
-  ticks++;
+// Paused while hidden so backgrounded TVs don't pull EPG/lineup data; runs immediately on resume.
+function housekeep() {
+  if (document.hidden || authDenied) return;
   banner.refresh();
-  epg.ensure(Date.now() - 3600000, Date.now() + 6 * 3600000);
-  if (ticks % 120 === 0) epg.prune(); // hourly
-  if (ticks % 720 === 0) loadChannels().catch((e) => console.warn('[init7tv] channel refresh failed', e)); // 6 h
-}, 30000);
+  guide.refresh();
+  const now = Date.now();
+  epgWindow();
+  if (now - lastPrune >= PRUNE_MS) {
+    lastPrune = now;
+    epg.prune();
+  }
+  if (now - lastLineup >= LINEUP_MS) {
+    lastLineup = now;
+    loadChannels().catch((e) => console.warn('[init7tv] channel refresh failed', e));
+  }
+}
+
+setInterval(housekeep, 30000);
 
 // Debug handle for the web inspector (see CONTRIBUTING.md → Debugging).
 window.App = { version: APP_VERSION, player, channels, epg, settings, keyLog, startLog: player.startLog, tune };

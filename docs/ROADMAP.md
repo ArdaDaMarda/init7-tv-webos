@@ -28,7 +28,8 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
       reproduced). If it comes back, read `App.startLog` and `/stats` before anything resets them.
 - [ ] Provoke a retry (unplug the network ~10 s): the player stays empty for the retry delay, then recovers by itself.
 - [ ] Guide follows schedule changes over a day.
-- [ ] Does any channel's PMT span two UDP datagrams? The audio filter would pass the original PMT for that moment.
+- [x] Does any channel's PMT span two UDP datagrams? Fixed: `createAudioFilter` and `createPmtScanner` now reassemble
+      multi-packet PMTs across datagrams and split rewritten PMTs > 183 bytes.
 - [ ] Provoke the audio fallback and the segment retry.
 
 ## Ideas
@@ -48,9 +49,8 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
 - [ ] **Subtitles:** the multicast streams carry DVB teletext; check whether the player exposes it, or decode it in
       the relay.
 - [ ] Channel list: render only the visible rows (matters on older TVs).
-- [ ] Clean-ups: pause the housekeeping timer in the background; retry after "not authorised"; follow the HLS
-      playlist by media sequence number.
-- [ ] Relay hardening: limit clients, fall back to another port; debug features (`keyLog`, `/stats`) behind a flag.
+- [ ] Clean-ups: follow the HLS playlist by media sequence number.
+- [ ] Relay hardening: limit clients; debug features (`keyLog`, `/stats`) behind a flag.
 - [ ] Debug overlay with codec and stream info; mock mode with recorded API responses for CI.
 - [ ] UI languages DE / FR / IT; settings screen (language order, hidden groups, default audio language).
 - [ ] Map ♡ to favourite on remotes where it reaches the app.
