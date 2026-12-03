@@ -3,7 +3,7 @@
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-03
 
 ### Added
 
@@ -16,7 +16,29 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `bufferingMinTime: 0`).
 - A stream that fails or stalls is retried with an emptied player: the TV's player is reset for the retry delay
   instead of only getting the stream again.
+- Faster, lighter relay delivery: `/info` scans incoming PMTs incrementally and aborts immediately if the client
+  disconnects; the 6 s multicast burst is flushed in 256 KB batches instead of a single large allocation; if port 8077
+  is busy, the relay falls back to another localhost port.
+- Smoother startup and background behaviour: the current 6-hour EPG block loads before prefetching the adjacent block;
+  30 s housekeeping pauses while the app is hidden and refreshes immediately on resume (including the open guide).
+- "Not authorised" now retries automatically every 60 s, on resume, or immediately when pressing OK, instead of
+  requiring an app restart.
 - Docs shortened and reorganised around the key findings: the LG player's limits, the relay and its tricks.
+
+### Fixed
+
+- Remembered audio language now matches across 2-letter HLS codes (`en`, `fr`, `de`) and 3-letter DVB multicast codes
+  (`eng`, `fra`, `deu`). Selecting an audio description, clean audio or special-code (`mis`, `zxx`, `qaa`–`qtz`) track
+  no longer overwrites the preferred language.
+- The relay's audio filter now drops pre-PAT/pre-PMT packets, reassembles multi-packet PMTs spanning UDP datagrams with
+  contiguous continuity counters, and splits rewritten PMTs larger than 183 bytes across multiple TS packets.
+- An empty HLS playlist glitch no longer wipes the relay's seen-segment set or re-sends old segments.
+- Reconnecting to a restarted relay service waits for the new port instead of resolving immediately with a stale one,
+  and client cleanup uses `res.on('close')`.
+- The stall watchdog resets `lastTime` on every stream attach so slow starts always get the full retry window.
+- Input and overlay edge cases: `BACK` (or opening an overlay) cancels channel-number entry without arming exit;
+  closing the channel list cancels a pending hold-OK favourite toggle; resuming after an auth failure no longer shows a
+  stale channel banner; lineup refreshes also detect Full HD multicast stream changes.
 
 ## [1.2.0] - 2026-11-14
 
