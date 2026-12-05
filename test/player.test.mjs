@@ -216,22 +216,84 @@ test('selecting a purpose or special-code track does not overwrite the remembere
 
 test('stall watchdog always allows a full 4 ticks after attach even when currentTime stays 0', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  // Fresh module instance so its top-level setInterval registers on this test's mocked timers.
-  const { player } = await import('../src/app/js/player.js?watchdog');
-  const ch1 = { id: '233.50.230.21:5000', hls: 'https://api.tv.init7.net/ch21/index.m3u8' };
-  const ch2 = { id: '233.50.230.22:5000', hls: 'https://api.tv.init7.net/ch22/index.m3u8' };
+  const savedListeners = { ...listeners };
+  try {
+    // Fresh module instance so its top-level setInterval registers on this test's mocked timers.
+    const { player } = await import('../src/app/js/player.js?watchdog');
+    const ch1 = { id: '233.50.230.21:5000', hls: 'https://api.tv.init7.net/ch21/index.m3u8' };
+    const ch2 = { id: '233.50.230.22:5000', hls: 'https://api.tv.init7.net/ch22/index.m3u8' };
 
-  video.currentTime = 0;
-  player.play(ch1);
-  // Two ticks leave lastTime = 0 on ch1.
-  t.mock.timers.tick(6000);
-  assert.equal(src(), ch1.hls);
+    video.currentTime = 0;
+    player.play(ch1);
+    // Two ticks leave lastTime = 0 on ch1.
+    t.mock.timers.tick(6000);
+    assert.equal(src(), ch1.hls);
 
-  // Tune to ch2 while currentTime is still 0: attach() must reset lastTime so ch2 gets 4 full ticks.
-  player.play(ch2);
-  assert.equal(src(), ch2.hls);
-  t.mock.timers.tick(9000); // tick 1 sees 0 !== -1 (sets lastTime = 0), ticks 2 & 3 reach stuckTicks = 2
-  assert.equal(src(), ch2.hls);
-  t.mock.timers.tick(6000); // ticks 4 & 5 reach stuckTicks = 4 -> triggers retry (empties player)
-  assert.equal(src(), null);
+    // Tune to ch2 while currentTime is still 0: attach() must reset lastTime so ch2 gets 4 full ticks.
+    player.play(ch2);
+    assert.equal(src(), ch2.hls);
+    t.mock.timers.tick(9000); // tick 1 sees 0 !== -1 (sets lastTime = 0), ticks 2 & 3 reach stuckTicks = 2
+    assert.equal(src(), ch2.hls);
+    t.mock.timers.tick(6000); // ticks 4 & 5 reach stuckTicks = 4 -> triggers retry (empties player)
+    assert.equal(src(), null);
+  } finally {
+    Object.assign(listeners, savedListeners);
+  }
+});
+
+test('applyPreferredAudio switches tracks via relay and streamInfo/onState report metadata', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { player } = await import('../src/app/js/player.js');
+  const { settings } = await import('../src/app/js/settings.js');
+  settings.set('audioLang', '');
+  infoResponse = () => ({ audio: null });
+  const states = [];
+  player.onState = (s, detail) => states.push({ s, detail });
+
+  const ch = {
+    id: '233.50.230.80:5000',
+    stream: '233.50.230.1:5000',
+    fhd: true,
+    hls: 'https://api.tv.init7.net/srf1/index.m3u8',
+  };
+  player.play(ch);
+  video.audioTracks = [{ language: 'de' }, { language: 'en' }];
+  video.currentTime = 1;
+  fire('playing');
+  video.currentTime = 1.5;
+  fire('timeupdate');
+  await settle();
+
+  const info1 = player.streamInfo();
+  assert.equal(info1.via, 'hls');
+  assert.equal(info1.fhd, true);
+  assert.equal(info1.stream, '233.50.230.1:5000');
+  assert.equal(info1.audio, 'Deutsch');
+  assert.ok(info1.runningMs >= 0);
+
+  // Changing Preferred audio in Settings switches the running channel via the relay.
+  settings.set('audioLang', 'en');
+  player.applyPreferredAudio();
+  await settle();
+  assert.equal(src(), 'http://127.0.0.1:8077/hls?track=1&url=' + encodeURIComponent(ch.hls));
+  fire('playing');
+  assert.equal(player.streamInfo().via, 'relay-hls');
+  assert.equal(player.audioInfo().index, 2);
+
+  // Setting back to Channel default reloads track 0 (plain HLS).
+  settings.set('audioLang', '');
+  player.applyPreferredAudio();
+  await settle();
+  assert.equal(src(), ch.hls);
+  fire('playing');
+  assert.equal(player.audioInfo().index, 1);
+
+  // Consecutive retries pass incrementing retry counts in onState detail.
+  fire('error');
+  t.mock.timers.tick(1000);
+  fire('error');
+  const retryEvents = states.filter((e) => e.s === 'retry');
+  assert.equal(retryEvents[0].detail.retries, 1);
+  assert.equal(retryEvents[1].detail.retries, 2);
+  assert.equal(retryEvents[1].detail.reason, 'error');
 });

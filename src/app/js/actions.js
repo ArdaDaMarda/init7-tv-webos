@@ -3,4 +3,8 @@
 export const actions = {
   tune: (/* channel, opts */) => {},
   toast: (/* message, ms */) => {},
+  previousChannel: () => null,
+  tunePrevious: () => {},
+  openGuide: () => {},
+  reloadLineup: () => Promise.resolve(),
 };

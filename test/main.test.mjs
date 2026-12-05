@@ -7,13 +7,23 @@ function makeEl() {
   const classes = new Set(['hidden']);
   const listeners = new Map();
   const children = new Map();
+  const childNodes = [];
+  let html = '';
   const el = {
     firstChild: null,
+    childNodes,
     audioTracks: [],
     currentTime: 0,
     clientHeight: 644,
     textContent: '',
-    innerHTML: '',
+    get innerHTML() {
+      return html;
+    },
+    set innerHTML(v) {
+      html = String(v);
+      childNodes.length = 0;
+      el.firstChild = null;
+    },
     style: {},
     dataset: {},
     classList: {
@@ -44,10 +54,13 @@ function makeEl() {
     },
     querySelectorAll: () => [],
     appendChild(child) {
-      el.firstChild = child;
+      childNodes.push(child);
+      el.firstChild = childNodes[0] || null;
     },
-    removeChild() {
-      el.firstChild = null;
+    removeChild(child) {
+      const i = childNodes.indexOf(child);
+      if (i >= 0) childNodes.splice(i, 1);
+      el.firstChild = childNodes[0] || null;
     },
     removeAttribute() {},
     pause() {},
@@ -243,4 +256,106 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   await flush();
   assert.equal(bannerEl.classList.contains('hidden'), true);
   assert.ok(fetchLog.length > countWhileHidden, 'resuming triggers stale EPG/lineup refresh');
+
+  // 6. Previous channel recall: '0' recalls previous channel when numBuf is empty, while '1'+'0' tunes to ch 10.
+  const fifty = Array.from({ length: 50 }, (_, i) => ({
+    num: i + 1,
+    id: `233.50.231.${i + 1}:5000`,
+    name: `Ch ${i + 1}`,
+    logo: i === 0 ? '' : 'https://logos/ch.png',
+    group: i % 2 === 0 ? 'de' : 'fr',
+    hls: null,
+    fhd: i === 0,
+  }));
+  globalThis.App.channels.set(fifty);
+  globalThis.App.tune(fifty[0]);
+  globalThis.App.tune(fifty[2]);
+  assert.equal(globalThis.App.player.current().id, fifty[2].id);
+  doc.emit('keydown', { keyCode: 48, key: '0' }); // recalls ch 1
+  assert.equal(globalThis.App.player.current().id, fifty[0].id);
+  doc.emit('keydown', { keyCode: 48, key: '0' }); // toggles back to ch 3
+  assert.equal(globalThis.App.player.current().id, fifty[2].id);
+
+  // Typing '1' then '0' enters channel 10 (does not recall previous).
+  doc.emit('keydown', { keyCode: 49, key: '1' });
+  doc.emit('keydown', { keyCode: 48, key: '0' });
+  assert.equal(globalThis.App.player.current().id, fifty[9].id);
+
+  // 7. Virtualized channel list: renders bounded rows (< 20 out of 50) and remembers last filter tab.
+  const { visibleWindow } = await import('../src/app/js/chlist.js');
+  assert.deepEqual(visibleWindow(0, 0, 7, 3), { top: 0, start: 0, end: 0 });
+  assert.deepEqual(visibleWindow(50, 25, 7, 3), { top: 22, start: 19, end: 32 });
+  assert.deepEqual(visibleWindow(50, 0, 7, 3), { top: 0, start: 0, end: 10 });
+  assert.deepEqual(visibleWindow(50, 49, 7, 3), { top: 43, start: 40, end: 50 });
+
+  doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // open chlist
+  doc.emit('keyup', { keyCode: 13, key: 'Enter' });
+  const listEl = getEl('chlist').querySelector('.cl-items');
+  assert.ok(listEl.childNodes.length > 0 && listEl.childNodes.length <= 15, 'virtualized row count');
+  // Switch tab to DE (All -> ★ -> DE = 2 RIGHT presses), close and reopen -> remembers DE.
+  doc.emit('keydown', { keyCode: 39, key: 'ArrowRight' });
+  doc.emit('keydown', { keyCode: 39, key: 'ArrowRight' });
+  assert.equal(globalThis.App.settings.get('chlistTab'), 'de');
+  doc.emit('keydown', { keyCode: 461, key: 'Back' });
+  doc.emit('keydown', { keyCode: 13, key: 'Enter' });
+  doc.emit('keyup', { keyCode: 13, key: 'Enter' });
+  assert.equal(getEl('chlist').querySelector('.cl-pos').textContent, '1 / 25');
+  doc.emit('keydown', { keyCode: 461, key: 'Back' });
+
+  // 8. Guide MR25 toolbar + BACK-to-Now + past/future programmeNotice.
+  const { programmeNotice } = await import('../src/app/js/guide.js');
+  assert.equal(programmeNotice({ title: 'Live', start: 1000, stop: 5000 }, 2000), null);
+  assert.match(programmeNotice({ title: 'Old', start: 1000, stop: 2000 }, 3000), /ended at/);
+  assert.match(programmeNotice({ title: 'Later', start: 6000, stop: 8000 }, 3000), /starts/);
+
+  globalThis.App.tune(fifty[0]); // row 0 in All
+  doc.emit('keydown', { keyCode: 37, key: 'ArrowLeft' }); // open guide
+  assert.equal(getEl('guide').classList.contains('hidden'), false);
+  // Press UP from row 0 -> enters toolbar; RIGHT x 8 reaches '+1 day' (7 tabs + Now + +1 day).
+  doc.emit('keydown', { keyCode: 38, key: 'ArrowUp' });
+  for (let i = 0; i < 8; i++) doc.emit('keydown', { keyCode: 39, key: 'ArrowRight' });
+  doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // +1 day
+  // First BACK returns to Now instead of closing guide; second BACK closes it.
+  doc.emit('keydown', { keyCode: 461, key: 'Back' });
+  assert.equal(getEl('guide').classList.contains('hidden'), false);
+  doc.emit('keydown', { keyCode: 461, key: 'Back' });
+  assert.equal(getEl('guide').classList.contains('hidden'), true);
+
+  // 9. Banner FHD badge + broken-logo fallback + reconnect message on 2nd retry.
+  assert.match(bannerEl.innerHTML, /b-badge fhd/);
+  assert.match(bannerEl.innerHTML, /logo fallback/);
+  const logoWrap = makeEl();
+  logoWrap.classList.add('logo');
+  doc.emit('error', { target: { tagName: 'IMG', parentElement: logoWrap } });
+  assert.equal(logoWrap.classList.contains('fallback'), true);
+
+  const videoEl = getEl('video');
+  const reconnectEl = getEl('reconnect');
+  videoEl.emit('error');
+  assert.equal(reconnectEl.classList.contains('hidden'), true, '1st retry stays quiet');
+  t.mock.timers.tick(1000);
+  videoEl.emit('error');
+  assert.equal(reconnectEl.classList.contains('hidden'), false, '2nd retry shows Reconnecting');
+  assert.match(reconnectEl.textContent, /Reconnecting… \(attempt 2\)/);
+  globalThis.App.tune(fifty[1]);
+  assert.equal(reconnectEl.classList.contains('hidden'), true, 'tuning clears Reconnecting');
+
+  // 10. Settings submenu in Options menu cycles audioLang and langOrder.
+  doc.emit('keydown', { keyCode: 39, key: 'ArrowRight' }); // open options menu
+  assert.match(getEl('menu').innerHTML, /Previous:/);
+  assert.match(getEl('menu').innerHTML, /Stream info/);
+  assert.match(getEl('menu').innerHTML, /Settings/);
+  // Press UP once to wrap to last item ('Settings'), then OK to enter Settings submenu.
+  doc.emit('keydown', { keyCode: 38, key: 'ArrowUp' });
+  doc.emit('keydown', { keyCode: 13, key: 'Enter' });
+  assert.equal(getEl('menu').classList.contains('settings'), true);
+  doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // cycle Preferred audio: '' -> 'de'
+  assert.equal(globalThis.App.settings.get('audioLang'), 'de');
+  doc.emit('keydown', { keyCode: 40, key: 'ArrowDown' }); // focus Channel order
+  doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // cycle Channel order: 'de' -> 'fr'
+  assert.equal(globalThis.App.settings.get('langOrder'), 'fr');
+  doc.emit('keydown', { keyCode: 461, key: 'Back' }); // back to main menu
+  assert.equal(getEl('menu').classList.contains('settings'), false);
+  doc.emit('keydown', { keyCode: 461, key: 'Back' }); // close menu
+  assert.equal(getEl('menu').classList.contains('hidden'), true);
 });

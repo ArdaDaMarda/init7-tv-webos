@@ -1,27 +1,29 @@
 // Channel list overlay with filter tabs: all, favourites and language groups (M3U group-title).
 import { actions } from './actions.js';
-import { channels } from './channels.js';
+import { CHANNEL_TABS, channels, filterChannels } from './channels.js';
 import { epg } from './epg.js';
 import { player } from './player.js';
-import { KEY as K, esc, progress } from './util.js';
+import { settings } from './settings.js';
+import { KEY as K, esc, logoHtml, progress } from './util.js';
 
 const root = document.getElementById('chlist');
 const ROW_H = 92;
 const PAGE = 7;
-const LANGS = ['de', 'fr', 'it', 'en'];
-const TABS = [
-  { key: 'all', label: 'All', filter: () => channels.all() },
-  { key: 'fav', label: '★', filter: () => channels.favourites() },
-  ...LANGS.map((l) => ({ key: l, label: l.toUpperCase(), filter: () => channels.all().filter((c) => c.group === l) })),
-  { key: 'world', label: 'World', filter: () => channels.all().filter((c) => !LANGS.includes(c.group)) },
-];
+const BUFFER = 3;
+const VALID_TABS = new Set(CHANNEL_TABS.map((t) => t.key));
+
 let tab = 'all';
 let items = [];
 let focus = 0;
+let focusedEl = null;
+const rendered = new Map(); // index -> row DOM element (only the visible window + buffer)
 
 root.innerHTML = `
-  <div class="cl-tabs">
-    ${TABS.map((t) => `<span class="cl-tab" data-tab="${t.key}">${t.label}</span>`).join('')}
+  <div class="cl-head">
+    <div class="cl-tabs">
+      ${CHANNEL_TABS.map((t) => `<span class="cl-tab" data-tab="${t.key}">${t.label}</span>`).join('')}
+    </div>
+    <span class="cl-pos"></span>
   </div>
   <div class="cl-view"><div class="cl-items"></div></div>
   <div class="hints">
@@ -33,54 +35,92 @@ root.innerHTML = `
   </div>`;
 const view = root.querySelector('.cl-view');
 const list = root.querySelector('.cl-items');
+const posEl = root.querySelector('.cl-pos');
+
+// Pure windowing math: keeps `focus` centred in the viewport and renders only [start, end).
+export function visibleWindow(total, idx, visibleRows, buffer = BUFFER) {
+  if (total <= 0) return { top: 0, start: 0, end: 0 };
+  const rows = Math.max(1, visibleRows);
+  const maxTop = Math.max(0, total - rows);
+  const top = Math.max(0, Math.min(maxTop, idx - Math.floor(rows / 2)));
+  return { top, start: Math.max(0, top - buffer), end: Math.min(total, top + rows + buffer) };
+}
+
+function updatePos() {
+  posEl.textContent = items.length ? `${focus + 1} / ${items.length}` : '';
+}
+
+function makeRow(i) {
+  const c = items[i];
+  const current = player.current();
+  const { now } = epg.nowNext(c.id);
+  const el = document.createElement('div');
+  el.className = 'cl-row' + (i === focus ? ' focus' : '') + (current && current.id === c.id ? ' playing' : '');
+  el.dataset.i = String(i);
+  el.style.top = i * ROW_H + 'px';
+  el.innerHTML = `
+    <span class="cl-num">${c.num}</span>
+    ${logoHtml(c)}
+    <span class="cl-text">
+      <span class="cl-name">${esc(c.name)}${channels.isFav(c.id) ? ' <span class="fav">★</span>' : ''}</span>
+      <span class="cl-now">${now ? esc(now.title) : '&nbsp;'}</span>
+      ${now ? `<span class="progress"><span style="width:${progress(now).toFixed(1)}%"></span></span>` : ''}
+    </span>`;
+  return el;
+}
+
+function syncWindow() {
+  const visibleRows = Math.max(1, Math.floor((view.clientHeight || PAGE * ROW_H) / ROW_H));
+  const { top, start, end } = visibleWindow(items.length, focus, visibleRows);
+  for (const [idx, el] of rendered) {
+    if (idx < start || idx >= end) {
+      list.removeChild(el);
+      rendered.delete(idx);
+    }
+  }
+  for (let i = start; i < end; i++) {
+    if (!rendered.has(i)) {
+      const el = makeRow(i);
+      rendered.set(i, el);
+      list.appendChild(el);
+    }
+  }
+  if (focusedEl && Number(focusedEl.dataset.i) !== focus) focusedEl.classList.remove('focus');
+  focusedEl = rendered.get(focus) || null;
+  if (focusedEl) focusedEl.classList.add('focus');
+  list.style.transform = 'translateY(' + -top * ROW_H + 'px)';
+  updatePos();
+}
 
 function render() {
   root.querySelectorAll('.cl-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
-  const current = player.current();
+  rendered.clear();
+  focusedEl = null;
   if (!items.length) {
     list.innerHTML =
       '<div class="cl-empty">' +
       (tab === 'fav' ? 'No favourites yet.<br>Hold OK on a channel to add it.' : 'No channels here.') +
       '</div>';
+    list.style.height = '';
     list.style.transform = '';
+    updatePos();
     return;
   }
-  list.innerHTML = items
-    .map((c, i) => {
-      const { now } = epg.nowNext(c.id);
-      const cls = (i === focus ? ' focus' : '') + (current && current.id === c.id ? ' playing' : '');
-      return `
-        <div class="cl-row${cls}" data-i="${i}">
-          <span class="cl-num">${c.num}</span>
-          <span class="logo"><img src="${esc(c.logo)}" alt=""></span>
-          <span class="cl-text">
-            <span class="cl-name">${esc(c.name)}${channels.isFav(c.id) ? ' <span class="fav">★</span>' : ''}</span>
-            <span class="cl-now">${now ? esc(now.title) : '&nbsp;'}</span>
-            ${now ? `<span class="progress"><span style="width:${progress(now).toFixed(1)}%"></span></span>` : ''}
-          </span>
-        </div>`;
-    })
-    .join('');
-  scroll();
-}
-
-function scroll() {
-  const visibleRows = Math.floor(view.clientHeight / ROW_H);
-  const maxTop = Math.max(0, items.length - visibleRows);
-  const top = Math.max(0, Math.min(maxTop, focus - Math.floor(visibleRows / 2)));
-  list.style.transform = 'translateY(' + -top * ROW_H + 'px)';
+  list.innerHTML = '';
+  list.style.height = items.length * ROW_H + 'px';
+  syncWindow();
 }
 
 function setFocus(i) {
   if (!items.length) return;
   focus = (i + items.length) % items.length;
-  list.querySelectorAll('.cl-row').forEach((r) => r.classList.toggle('focus', Number(r.dataset.i) === focus));
-  scroll();
+  syncWindow();
 }
 
-function setTab(t) {
-  tab = t;
-  items = TABS.find((x) => x.key === tab).filter();
+function setTab(t, persist = true) {
+  tab = VALID_TABS.has(t) ? t : 'all';
+  if (persist) settings.set('chlistTab', tab);
+  items = filterChannels(tab);
   const current = player.current();
   const i = current ? items.findIndex((c) => c.id === current.id) : -1;
   focus = Math.max(0, i);
@@ -129,12 +169,17 @@ export const chlist = {
   visible,
   show(favMode) {
     root.classList.remove('hidden');
-    setTab(favMode ? 'fav' : 'all');
+    if (favMode && channels.favourites().length) setTab('fav', false);
+    else setTab(settings.get('chlistTab', 'all'), false);
   },
   hide,
   toggleFav,
   refresh() {
-    if (visible()) render();
+    if (visible()) {
+      items = filterChannels(tab);
+      focus = Math.min(focus, Math.max(0, items.length - 1));
+      render();
+    }
   },
   onKey(k) {
     switch (k) {
@@ -152,8 +197,8 @@ export const chlist = {
         break;
       case K.LEFT:
       case K.RIGHT: {
-        const i = TABS.findIndex((x) => x.key === tab) + (k === K.RIGHT ? 1 : -1);
-        setTab(TABS[(i + TABS.length) % TABS.length].key);
+        const i = CHANNEL_TABS.findIndex((x) => x.key === tab) + (k === K.RIGHT ? 1 : -1);
+        setTab(CHANNEL_TABS[(i + CHANNEL_TABS.length) % CHANNEL_TABS.length].key);
         break;
       }
       case K.OK:

@@ -36,6 +36,7 @@ let trackInfo = null; // broadcaster descriptions (incl. PIDs) from the multicas
 const FILTER_ATTEMPTS = 2;
 let filterFails = 0;
 let filterGaveUp = false; // until the channel changes or a track is chosen by hand
+let lastVia = null;
 let onState = () => {};
 let onTracks = () => {};
 
@@ -79,10 +80,13 @@ function attach(url, type) {
   stuckTicks = 0;
   audioApplied = false;
   audioIndex = 0;
-  if (url && starting) {
-    starting.url = url;
-    starting.via = type.indexOf(MP2T) !== 0 ? 'hls' : url.indexOf('/hls?') >= 0 ? 'relay-hls' : 'relay';
-    starting.attachMs = Date.now() - starting.t0;
+  if (url) {
+    lastVia = type.indexOf(MP2T) !== 0 ? 'hls' : url.indexOf('/hls?') >= 0 ? 'relay-hls' : 'relay';
+    if (starting) {
+      starting.url = url;
+      starting.via = lastVia;
+      starting.attachMs = Date.now() - starting.t0;
+    }
   }
   video.pause();
   while (video.firstChild) video.removeChild(video.firstChild);
@@ -157,7 +161,7 @@ function scheduleRetry(reason) {
   // the player once stayed black with a spinner, HLS included, and retries that only swapped the source
   // didn't help. Going to the background, which empties the player, did.
   attach(null);
-  onState('retry');
+  onState('retry', { retries, reason });
   retryTimer = setTimeout(() => {
     logStart('retry');
     load();
@@ -260,6 +264,7 @@ video.addEventListener('playing', () => {
     filterFails = 0;
     audioIndex = filteredIndex;
     pendingAudio = null;
+    onTracks();
     return;
   }
   const at = tracks();
@@ -288,6 +293,39 @@ function selectAudio(i) {
   filterFails = 0;
   filterGaveUp = false;
   reloadWithTrack(i);
+}
+
+// Re-evaluates the remembered audioLang preference on the currently playing channel (Settings change).
+function applyPreferredAudio() {
+  if (!channel || !trackLangs.length) return;
+  pendingAudio = null;
+  filterFails = 0;
+  filterGaveUp = false;
+  const want = initialTrack();
+  if (want === activeIndex()) return;
+  if (want === 0 || hlsFilter(channel) || (trackInfo && trackInfo[want])) {
+    reloadWithTrack(want);
+  } else if (!window.PalmServiceBridge) {
+    selectTrack(want);
+    onTracks();
+  } else {
+    loadTrackInfo(channel, want);
+  }
+}
+
+function streamInfo() {
+  if (!channel) return null;
+  const last = startLog[startLog.length - 1];
+  const same = last && last.channel === channel.id ? last : null;
+  const a = audioInfo();
+  return {
+    id: channel.id,
+    stream: streamId(channel),
+    fhd: !!(channel.fhd || channel.stream),
+    via: lastVia || (channel.hls ? 'hls' : 'relay'),
+    runningMs: same ? same.runningMs : null,
+    audio: a ? labelText(a.label) : null,
+  };
 }
 // Capture phase also catches errors from the <source> child, which do not bubble.
 video.addEventListener('error', () => scheduleRetry('error'), true);
@@ -337,6 +375,8 @@ export const player = {
   // All audio tracks of the current channel: [{ index, current, label: { name, purpose, codec } }].
   audioTracks: () => trackLangs.map((_, i) => ({ index: i, current: i === activeIndex(), label: labelOf(i) })),
   selectAudio,
+  applyPreferredAudio,
+  streamInfo,
   // Switches to the next audio track (colour-key shortcut); returns the new track's info for a toast.
   cycleAudio() {
     if (trackLangs.length < 2 || !channel) return null;

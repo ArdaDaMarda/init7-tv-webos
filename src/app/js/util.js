@@ -84,3 +84,23 @@ export const isSpecialLanguage = (code) => /^(mis|mul|und|zxx|nar|q[a-t][a-z])$/
 export function isRealLanguage(code) {
   return !!code && !isSpecialLanguage(code);
 }
+
+// Short 2-4 character monogram shown when a channel logo is missing or fails to load.
+export function channelAbbr(name) {
+  const words = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!words.length) return 'TV';
+  if (words.length > 1 && /^(das|die|der|the|la|le|les)$/i.test(words[0])) words.shift();
+  const first = words[0].replace(/[^a-z0-9]/gi, '');
+  const last = words.length > 1 ? words[words.length - 1] : '';
+  if (first && first.length <= 3 && /^\d{1,2}$/.test(last)) return (first + last).slice(0, 4).toUpperCase();
+  return (first || words[0]).slice(0, 4).toUpperCase();
+}
+
+export function logoHtml(ch, tag = 'span') {
+  const has = !!(ch && ch.logo);
+  const img = has ? `<img src="${esc(ch.logo)}" alt="">` : '';
+  return `<${tag} class="logo${has ? '' : ' fallback'}">${img}<span class="logo-abbr">${esc(channelAbbr(ch && ch.name))}</span></${tag}>`;
+}

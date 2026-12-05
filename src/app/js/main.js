@@ -17,7 +17,9 @@ const toastEl = document.getElementById('toast');
 const numEl = document.getElementById('numentry');
 const statusEl = document.getElementById('status');
 const spinnerEl = document.getElementById('spinner');
+const reconnectEl = document.getElementById('reconnect');
 let favMode = false;
+let prevChannel = null;
 let toastTimer = 0;
 let spinnerTimer = 0;
 let numBuf = '';
@@ -55,12 +57,26 @@ const status = {
   hide: () => statusEl.classList.add('hidden'),
 };
 
-player.onState = (s) => {
+player.onState = (s, detail) => {
   clearTimeout(spinnerTimer);
-  if (s === 'playing') spinnerEl.classList.add('hidden');
-  else spinnerTimer = setTimeout(() => spinnerEl.classList.remove('hidden'), 1200);
+  if (s === 'playing') {
+    spinnerEl.classList.add('hidden');
+    reconnectEl.classList.add('hidden');
+    banner.refresh();
+  } else {
+    spinnerTimer = setTimeout(() => spinnerEl.classList.remove('hidden'), 1200);
+    if (s === 'retry' && detail && detail.retries >= 2) {
+      reconnectEl.textContent = `Reconnecting… (attempt ${detail.retries})`;
+      reconnectEl.classList.remove('hidden');
+    } else {
+      reconnectEl.classList.add('hidden');
+    }
+  }
 };
-player.onTracks = () => menu.refresh();
+player.onTracks = () => {
+  menu.refresh();
+  banner.refresh();
+};
 
 function activeList() {
   const favs = channels.favourites();
@@ -73,6 +89,9 @@ function tune(ch, opts = {}) {
   clearTimeout(zapTimer);
   zapTimer = 0;
   zapTarget = null;
+  reconnectEl.classList.add('hidden');
+  const cur = player.current();
+  if (cur && cur.id !== ch.id) prevChannel = cur.id;
   if ('favMode' in opts) favMode = opts.favMode;
   settings.set('lastChannel', ch.id);
   player.play(ch);
@@ -81,6 +100,31 @@ function tune(ch, opts = {}) {
 
 actions.tune = tune;
 actions.toast = toast;
+actions.previousChannel = () => (prevChannel ? channels.byId(prevChannel) : null);
+actions.tunePrevious = () => {
+  const prev = actions.previousChannel();
+  if (prev) tune(prev);
+};
+actions.openGuide = () => {
+  banner.hide();
+  guide.show(favMode);
+};
+actions.reloadLineup = async () => {
+  try {
+    await loadChannels();
+    lastLineup = Date.now();
+    const cur = player.current();
+    const fresh = cur && channels.byId(cur.id);
+    if (fresh) banner.show(fresh);
+    chlist.refresh();
+    guide.refresh();
+    menu.refresh();
+    toast(`Channel order: ${String(settings.get('langOrder', DEFAULT_LANG_ORDER)).toUpperCase()}`);
+  } catch (e) {
+    console.warn('[init7tv] lineup reload failed', e);
+    toast('Could not update channel order');
+  }
+};
 
 function zap(dir) {
   const list = activeList();
@@ -146,8 +190,7 @@ function liveKey(k) {
       break;
     // GUIDE never reaches the app on webOS 25 (the TV opens its own guide), so ◀ opens ours.
     case K.LEFT:
-      banner.hide();
-      guide.show();
+      actions.openGuide();
       break;
     case K.RIGHT:
       menu.show();
@@ -157,8 +200,7 @@ function liveKey(k) {
       break;
     case K.GUIDE:
     case K.BLUE:
-      banner.hide();
-      guide.show();
+      actions.openGuide();
       break;
     case K.GREEN: {
       const a = player.cycleAudio();
@@ -193,6 +235,12 @@ function dispatch(k) {
   if (chlist.visible()) return chlist.onKey(k);
   if (menu.visible()) return menu.onKey(k);
   if (d >= 0) {
+    // Pressing 0 on its own recalls the previous channel; 10, 20, 100 still work normally.
+    if (d === 0 && !numBuf) {
+      if (actions.previousChannel()) actions.tunePrevious();
+      else toast('No previous channel');
+      return true;
+    }
     digit(d);
     return true;
   }
@@ -280,6 +328,18 @@ document.getElementById('video').addEventListener('click', () => {
   if (!guide.visible() && !chlist.visible() && !menu.visible() && player.current()) banner.show(player.current());
 });
 
+// Switch broken channel logo images to their text monogram fallback (img errors do not bubble).
+document.addEventListener(
+  'error',
+  (e) => {
+    const img = e.target;
+    if (img && img.tagName === 'IMG' && img.parentElement && img.parentElement.classList.contains('logo')) {
+      img.parentElement.classList.add('fallback');
+    }
+  },
+  true,
+);
+
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     player.suspend();
@@ -303,15 +363,16 @@ function startChannel() {
 }
 
 async function loadChannels() {
+  const langOrder = settings.get('langOrder', DEFAULT_LANG_ORDER);
   const [apiChannels, m3u, fhd] = await Promise.all([
-    api.channels(settings.get('langOrder', DEFAULT_LANG_ORDER)),
+    api.channels(langOrder),
     api.m3u().catch((e) => {
       console.warn('[init7tv] M3U not available, showing HLS channels only', e);
       return '';
     }),
     api.fhd(),
   ]);
-  const list = buildLineup(m3u, apiChannels, fhd);
+  const list = buildLineup(m3u, apiChannels, fhd, langOrder);
   if (!list.length) throw new Error('empty channel list');
   channels.set(list);
   settings.set('lineup', list);

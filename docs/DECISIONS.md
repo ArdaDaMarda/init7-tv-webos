@@ -95,7 +95,10 @@ filter and writes them as one endless stream (`/hls?track=<n>&url=<playlist>`).
 
 - **Plain DOM, no framework,** bundled by esbuild for Chrome 68 (webOS 5). Packaged apps may call the API without CORS.
 - **AI Magic Remote first.** The 2025 remote has no colour or INFO keys, and the TV keeps GUIDE and AI. So ▶ opens
-  the options menu, ◀ the guide, holding OK toggles a favourite.
+  the options menu, ◀ opens the guide (filters and day jump sit on an ▲-reachable toolbar; `BACK` returns to "now"
+  before closing), `0` recalls the previous channel, and holding OK toggles a favourite.
+- **Virtualized channel list:** only the visible rows plus a small buffer are rendered, avoiding 242 simultaneous logo
+  loads on older TVs.
 - **Fast zapping:** while presses come within 400 ms only the banner follows; the stream starts 250 ms after the last.
 - **The app stays open for days** (TVs suspend apps). Guide blocks are reloaded after 3 h, the lineup every 6 h, and
   every API request gives up after 15 s.
@@ -106,7 +109,7 @@ filter and writes them as one endless stream (`/hls?track=<n>&url=<playlist>`).
 
 - **Distribution:** sideloading in Developer Mode is the documented way; the app also runs on rooted TVs. The LG
   Content Store is not an option for an unofficial client.
-- **Neutral name and id,** no Init7 branding, streams or broadcast screenshots, no telemetry.
+- **Neutral name and id,** no official Init7 assets, streams or broadcast screenshots, no telemetry.
 - **Desktop Chrome instead of LG's simulator** for UI work; the simulator has no TV media pipeline either, so
   playback always needs the real TV.
 - **Dependabot alerts from LG's `@webos-tools/cli` are dismissed:** it pins its tree with a shrinkwrap, and nothing

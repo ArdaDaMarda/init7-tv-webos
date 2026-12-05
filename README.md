@@ -19,17 +19,17 @@ a programme guide.
 - **All 242 Init7 channels**: 102 via HLS (start in ~0.6 s) and 140 multicast-only channels through a small relay
   on the TV itself (~2 – 3.5 s, some ARD/ZDF channels up to ~6.5 s). No extra device or router changes. When you zap quickly, only the channel you stop on loads.
 - **Full HD** for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2
-- **Programme guide** with now/next banner, programme details and live picture-in-picture
+- **Programme guide** with now/next banner, programme details, live picture-in-picture, channel filters and day jump
 - **Channel list** with logos, what's on now, favourites and filters (All / ★ / DE / FR / IT / EN / World)
 - **Audio track list** with the broadcaster's labels ("Deutsch · Audio description", "Dolby Digital 5.1"). Switching
   stays in A/V sync and takes ~1 s on multicast and ~1.3 s on HLS channels (~1.9 s in Full HD; after a switch on
   HLS, playback runs ~15 s behind live). The language is remembered across channels.
-- Channel number entry; resumes the last channel on start
+- Channel number entry, previous channel (`0` or `▶`), resumes the last channel on start, stream info and settings (preferred audio language, DE / FR / IT channel order)
 - Controls designed for the **LG AI Magic Remote** (no colour buttons needed); classic remotes work too
 
 > **Not affiliated with Init7 or LG.** It works only on an Init7 internet connection, because Init7 grants stream
-> access by your connection's IP address. No streams, logos or Init7 branding are bundled. Channel data and logos
-> are loaded at runtime from Init7's public endpoints. The app collects **no telemetry**.
+> access by your connection's IP address. No streams, channel logos or official Init7 assets are bundled. Channel data
+> and logos are loaded at runtime from Init7's public endpoints. The app collects **no telemetry**.
 
 ## How it works
 
@@ -87,12 +87,12 @@ be used: on webOS 25 the TV catches it and opens its own guide, so the app's gui
 
 | Button | Live TV | Channel list | Programme guide |
 |---|---|---|---|
-| ▲ ▼ · CH ∧∨ · wheel | Switch channel | Move (CH = page) | Channel (CH = page) |
+| ▲ ▼ · CH ∧∨ · wheel | Switch channel | Move (CH = page) | Channel (▲ at top = filters & day · CH = page) |
 | OK | Channel list | Watch · **hold = favourite** | Watch (if on now) |
 | ◀ | Programme guide | Previous filter | Earlier programme |
-| ▶ | Options: audio track list · favourite · details · guide · reload stream | Next filter | Later programme |
-| 123 → digits (→ OK) | Channel by number; OK on the keypad switches immediately | | |
-| BACK | Hide banner · press twice to exit | Close | Close |
+| ▶ | Options: audio · favourite · previous · details · guide · reload · info · settings | Next filter | Later programme |
+| 123 → digits (→ OK) | Channel by number (`0` = previous channel); OK switches immediately | | |
+| BACK | Hide banner · press twice to exit | Close | Back to Now · press again to close |
 
 Remotes with colour buttons: red = favourite, green = audio, blue = guide; INFO = programme details.
 The pointer works as well: click rows, guide cells, or the picture.

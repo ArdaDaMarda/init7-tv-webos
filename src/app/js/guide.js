@@ -1,10 +1,10 @@
 // Full-screen programme guide grid with the live picture as picture-in-picture.
 import { actions } from './actions.js';
-import { channels } from './channels.js';
+import { CHANNEL_TABS, channels, filterChannels } from './channels.js';
 import { creditsText, metaParts } from './details.js';
 import { epg } from './epg.js';
 import { player } from './player.js';
-import { KEY as K, esc, hhmm, day } from './util.js';
+import { KEY as K, day, esc, hhmm, logoHtml } from './util.js';
 
 const root = document.getElementById('guide');
 const SLOT = 30 * 60000;
@@ -13,6 +13,15 @@ const AHEAD = 3 * 24 * 3600000; // how far ahead the guide can scroll
 const ROWS = 7;
 const LINE_W = 1472; // timeline width in px (1792 grid - 320 channel column)
 
+const BAR = [
+  ...CHANNEL_TABS.map((t) => ({ kind: 'tab', key: t.key, label: t.label })),
+  { kind: 'action', key: 'now', label: 'Now' },
+  { kind: 'action', key: 'nextday', label: '+1 day' },
+];
+
+let tab = 'all';
+let inBar = false;
+let barIdx = 0;
 let list = [];
 let row = 0;
 let top = 0;
@@ -23,22 +32,59 @@ root.innerHTML = `
   <div class="g-backdrop"></div>
   <div class="g-content">
     <div class="g-info"></div>
+    <div class="g-toolbar"></div>
     <div class="g-grid"></div>
-    <div class="hints g-hints">
-      <span><i class="key">OK</i>Watch</span>
-      <span><i class="key">◀▶</i>Time</span>
-      <span><i class="key">▲▼</i>Channel</span>
-      <span><i class="key">CH ∧∨</i>Page</span>
-      <span><i class="key">BACK</i>Close</span>
-    </div>
+    <div class="hints g-hints"></div>
   </div>`;
 const info = root.querySelector('.g-info');
+const toolbar = root.querySelector('.g-toolbar');
 const grid = root.querySelector('.g-grid');
+const hints = root.querySelector('.g-hints');
 
 const floorSlot = (t) => Math.floor(t / SLOT) * SLOT;
 const minView = () => floorSlot(Date.now()) - SLOT;
 const maxTime = () => Date.now() + AHEAD;
+const isAtNow = () => viewStart === floorSlot(Date.now());
 const focused = () => (list[row] ? epg.at(list[row].id, cursor) : null);
+
+export function programmeNotice(p, now = Date.now()) {
+  if (!p || (p.start <= now && now < p.stop)) return null;
+  if (p.stop <= now) return `“${p.title}” ended at ${hhmm(p.stop)}`;
+  return `“${p.title}” starts ${day(p.start)} at ${hhmm(p.start)}`;
+}
+
+function renderToolbar() {
+  const atNow = isAtNow();
+  const tabsHtml = BAR.filter((b) => b.kind === 'tab')
+    .map((b, i) => {
+      const cls = (b.key === tab ? ' active' : '') + (inBar && barIdx === i ? ' focus' : '');
+      return `<span class="g-pill${cls}" data-bar="${i}">${b.label}</span>`;
+    })
+    .join('');
+  const actionStart = CHANNEL_TABS.length;
+  const actionsHtml = BAR.slice(actionStart)
+    .map((b, j) => {
+      const i = actionStart + j;
+      const cls = (b.key === 'now' && atNow ? ' muted' : '') + (inBar && barIdx === i ? ' focus' : '');
+      return `<span class="g-pill g-act${cls}" data-bar="${i}">${b.label}</span>`;
+    })
+    .join('');
+  toolbar.innerHTML = `<div class="g-tabs">${tabsHtml}</div><div class="g-actions">${actionsHtml}</div>`;
+}
+
+function renderHints() {
+  const backLabel = isAtNow() ? 'Close' : 'Now';
+  hints.innerHTML = inBar
+    ? `<span><i class="key">OK</i>Select</span>
+       <span><i class="key">◀▶</i>Choose</span>
+       <span><i class="key">▼</i>Grid</span>
+       <span><i class="key">BACK</i>${backLabel}</span>`
+    : `<span><i class="key">OK</i>Watch</span>
+       <span><i class="key">◀▶</i>Time</span>
+       <span><i class="key">▲▼</i>Channel · Filters</span>
+       <span><i class="key">CH ∧∨</i>Page</span>
+       <span><i class="key">BACK</i>${backLabel}</span>`;
+}
 
 function renderInfo() {
   const ch = list[row];
@@ -77,26 +123,38 @@ function renderGrid() {
   }
   html += '</div>';
 
+  if (!list.length) {
+    html +=
+      '<div class="g-empty">' +
+      (tab === 'fav'
+        ? 'No favourites yet. Open the channel list (OK) and hold OK on a channel to add it.'
+        : 'No channels in this filter.') +
+      '</div>';
+    grid.innerHTML = html;
+    return;
+  }
+
   for (let r = top; r < Math.min(list.length, top + ROWS); r++) {
     const ch = list[r];
+    const rowFocused = !inBar && r === row;
     html += `
-      <div class="g-row${r === row ? ' active' : ''}" data-r="${r}">
+      <div class="g-row${rowFocused ? ' active' : ''}" data-r="${r}">
         <div class="g-chan">
           <span class="num">${ch.num}</span>
-          <span class="logo"><img src="${esc(ch.logo)}" alt=""></span>
+          ${logoHtml(ch)}
           <span class="name">${esc(ch.name)}</span>
         </div>
         <div class="g-line">`;
     const progs = epg.range(ch.id, viewStart, viewEnd);
     if (!progs.length) {
-      html += `<div class="g-cell empty${r === row ? ' focus' : ''}" style="left:0;width:${LINE_W - 6}px">
+      html += `<div class="g-cell empty${rowFocused ? ' focus' : ''}" style="left:0;width:${LINE_W - 6}px">
         <span class="t">No programme information</span></div>`;
     }
     for (const p of progs) {
       const left = px(Math.max(p.start, viewStart));
       const width = px(Math.min(p.stop, viewEnd)) - left - 6;
       if (width < 4) continue;
-      const cls = (p.stop <= now ? ' past' : p.start <= now ? ' live' : '') + (r === row && p === fp ? ' focus' : '');
+      const cls = (p.stop <= now ? ' past' : p.start <= now ? ' live' : '') + (rowFocused && p === fp ? ' focus' : '');
       html += `
         <div class="g-cell${cls}" data-r="${r}" data-t="${Math.max(p.start, viewStart)}" style="left:${left}px;width:${width}px">
           ${width > 70 ? `<span class="t">${esc(p.title)}</span>` : ''}
@@ -112,8 +170,10 @@ function renderGrid() {
 }
 
 function render() {
+  renderToolbar();
   renderInfo();
   renderGrid();
+  renderHints();
   epg.ensure(viewStart - SLOT, viewStart + SPAN + 6 * 3600000);
 }
 
@@ -122,6 +182,19 @@ function keepVisible() {
   else if (cursor >= viewStart + SPAN - SLOT) viewStart = floorSlot(cursor) - SLOT;
   if (row < top) top = row;
   else if (row >= top + ROWS) top = row - ROWS + 1;
+}
+
+function setTab(nextTab) {
+  tab = nextTab;
+  list = filterChannels(tab);
+  const current = player.current();
+  row = Math.max(0, current ? list.findIndex((c) => c.id === current.id) : 0);
+  top = Math.max(0, Math.min(row - Math.floor(ROWS / 2), Math.max(0, list.length - ROWS)));
+  barIdx = Math.max(
+    0,
+    BAR.findIndex((b) => b.kind === 'tab' && b.key === tab),
+  );
+  if (!list.length) inBar = true;
 }
 
 function moveTime(dir) {
@@ -158,6 +231,22 @@ function jumpTo(t) {
   render();
 }
 
+function activateBar(idx) {
+  const item = BAR[idx];
+  if (!item) return;
+  barIdx = idx;
+  if (item.kind === 'tab') {
+    setTab(item.key);
+    inBar = !list.length;
+    render();
+  } else if (item.key === 'now') {
+    inBar = !list.length;
+    jumpTo(Date.now());
+  } else if (item.key === 'nextday') {
+    jumpTo(Math.min(cursor + 24 * 3600000, maxTime()));
+  }
+}
+
 function hide() {
   root.classList.add('hidden');
   document.body.classList.remove('guide-open');
@@ -165,15 +254,21 @@ function hide() {
 
 function activate(r, t) {
   const ch = list[r];
+  if (!ch) return;
   const p = epg.at(ch.id, t);
-  const now = Date.now();
-  if (!p || (p.start <= now && now < p.stop)) {
+  const notice = programmeNotice(p);
+  if (!notice) {
     hide();
-    actions.tune(ch);
+    actions.tune(ch, tab === 'fav' ? { favMode: true } : {});
   } else {
-    actions.toast(`“${p.title}” starts ${day(p.start)} at ${hhmm(p.start)}`);
+    actions.toast(notice);
   }
 }
+
+toolbar.addEventListener('click', (e) => {
+  const pill = e.target.closest('.g-pill');
+  if (pill) activateBar(Number(pill.dataset.bar));
+});
 
 grid.addEventListener('click', (e) => {
   const cell = e.target.closest('.g-cell');
@@ -181,9 +276,10 @@ grid.addEventListener('click', (e) => {
   if (!rowEl) return;
   const r = Number(rowEl.dataset.r);
   const t = cell && cell.dataset.t ? Number(cell.dataset.t) : cursor;
-  if (r === row && focused() === epg.at(list[r].id, t)) {
+  if (!inBar && r === row && focused() === epg.at(list[r].id, t)) {
     activate(r, t);
   } else {
+    inBar = false;
     row = r;
     cursor = t;
     render();
@@ -194,11 +290,10 @@ const visible = () => !root.classList.contains('hidden');
 
 export const guide = {
   visible,
-  show() {
-    list = channels.all();
-    const current = player.current();
-    row = Math.max(0, current ? list.findIndex((c) => c.id === current.id) : 0);
-    top = Math.max(0, Math.min(row - Math.floor(ROWS / 2), list.length - ROWS));
+  show(favMode = false) {
+    const startTab = favMode && channels.favourites().length ? 'fav' : tab;
+    setTab(startTab);
+    inBar = !list.length;
     cursor = Date.now();
     viewStart = floorSlot(cursor);
     document.body.classList.add('guide-open');
@@ -207,12 +302,71 @@ export const guide = {
   },
   hide,
   refresh() {
-    if (visible()) render();
+    if (visible()) {
+      list = filterChannels(tab);
+      row = Math.min(row, Math.max(0, list.length - 1));
+      top = Math.min(top, Math.max(0, list.length - ROWS));
+      if (!list.length) inBar = true;
+      render();
+    }
   },
   onKey(k) {
+    if (inBar) {
+      switch (k) {
+        case K.LEFT:
+          barIdx = (barIdx + BAR.length - 1) % BAR.length;
+          render();
+          break;
+        case K.RIGHT:
+          barIdx = (barIdx + 1) % BAR.length;
+          render();
+          break;
+        case K.DOWN:
+          if (list.length) {
+            inBar = false;
+            render();
+          }
+          break;
+        case K.UP:
+          break;
+        case K.OK:
+          activateBar(barIdx);
+          break;
+        case K.YELLOW:
+          inBar = !list.length;
+          jumpTo(Date.now());
+          break;
+        case K.GREEN:
+          jumpTo(Math.min(cursor + 24 * 3600000, maxTime()));
+          break;
+        case K.GUIDE:
+        case K.BLUE:
+        case K.BACK:
+          if (!isAtNow()) {
+            inBar = !list.length;
+            jumpTo(Date.now());
+          } else {
+            hide();
+          }
+          break;
+        default:
+          return false;
+      }
+      return true;
+    }
+
     switch (k) {
       case K.UP:
-        moveRow(-1);
+        if (row === 0) {
+          inBar = true;
+          barIdx = Math.max(
+            0,
+            BAR.findIndex((b) => b.kind === 'tab' && b.key === tab),
+          );
+          render();
+        } else {
+          moveRow(-1);
+        }
         break;
       case K.DOWN:
         moveRow(1);
@@ -240,12 +394,10 @@ export const guide = {
         break;
       case K.GUIDE:
       case K.BLUE:
-        // First press returns to "now"; pressing again while there closes the guide.
-        if (viewStart !== floorSlot(Date.now())) jumpTo(Date.now());
-        else hide();
-        break;
       case K.BACK:
-        hide();
+        // First press returns to "now"; pressing again while there closes the guide.
+        if (!isAtNow()) jumpTo(Date.now());
+        else hide();
         break;
       default:
         return false;

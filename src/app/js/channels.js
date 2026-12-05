@@ -49,17 +49,21 @@ function applyFhd(list, fhd, tvgNames) {
     if (!f) return;
     if (f.mc) c.stream = f.mc;
     if (f.hls) c.hls = f.hls;
+    if (f.mc || f.hls) c.fhd = true;
   });
 }
 
 // Full lineup from Init7's multicast M3U; HLS URLs from the API where Init7 offers them
 // (the other channels are multicast only and play through the on-TV relay).
-export function buildLineup(m3u, apiChannels, fhd = {}) {
+// When `langOrder` is set to a non-German language (e.g. 'fr' or 'it'), that language group
+// is moved to the front (ordered by the API's langordernum where available).
+export function buildLineup(m3u, apiChannels, fhd = {}, langOrder = '') {
   const api = apiChannels
     .filter((c) => c.visible !== false && c.has_hls !== false && c.hls_src)
     .sort((a, b) => a.langordernum - b.langordernum || a.ordernum - b.ordernum)
     .map(fromApi);
   const hls = new Map(api.map((c) => [c.id, c.hls]));
+  const apiOrder = new Map(api.map((c, i) => [c.id, i]));
   const list = [];
   const tvgNames = new Map();
   for (const e of parseM3u(m3u)) {
@@ -74,6 +78,18 @@ export function buildLineup(m3u, apiChannels, fhd = {}) {
     if (!list.some((x) => x.id === c.id)) list.push(c);
   });
   applyFhd(list, fhd, tvgNames);
+  const lang = String(langOrder || '').toLowerCase();
+  if (lang && lang !== 'de') {
+    const preferred = list.filter((c) => c.group === lang);
+    const rest = list.filter((c) => c.group !== lang);
+    preferred.sort((a, b) => {
+      const ia = apiOrder.has(a.id) ? apiOrder.get(a.id) : Infinity;
+      const ib = apiOrder.has(b.id) ? apiOrder.get(b.id) : Infinity;
+      return ia - ib;
+    });
+    list.length = 0;
+    list.push(...preferred, ...rest);
+  }
   list.forEach((c, i) => (c.num = i + 1));
   return list;
 }
@@ -81,6 +97,21 @@ export function buildLineup(m3u, apiChannels, fhd = {}) {
 let all = [];
 const byId = new Map();
 const favs = new Set(settings.get('favourites', []));
+
+const GROUP_LANGS = ['de', 'fr', 'it', 'en'];
+export const CHANNEL_TABS = [
+  { key: 'all', label: 'All' },
+  { key: 'fav', label: '★' },
+  ...GROUP_LANGS.map((l) => ({ key: l, label: l.toUpperCase() })),
+  { key: 'world', label: 'World' },
+];
+
+export function filterChannels(tab) {
+  if (tab === 'fav') return channels.favourites();
+  if (GROUP_LANGS.includes(tab)) return channels.all().filter((c) => c.group === tab);
+  if (tab === 'world') return channels.all().filter((c) => !GROUP_LANGS.includes(c.group));
+  return channels.all();
+}
 
 export const channels = {
   set(list) {

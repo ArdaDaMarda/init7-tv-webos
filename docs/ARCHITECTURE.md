@@ -23,8 +23,9 @@ The reasons behind each part are in [Decisions & findings](DECISIONS.md).
 
 - **Startup** (`main.js`): plays the cached lineup's last channel at once; the access check, lineup reload and
   guide load run side by side.
-- **Lineup** (`channels.js`): the M3U gives all 242 channels in order; the channel API adds HLS URLs for 102. They
-  are joined by multicast address, which is the channel id everywhere.
+- **Lineup** (`channels.js`): the M3U gives all 242 channels in order; the channel API adds HLS URLs for 102 and the
+  SRG Full HD lists upgrade 7 channels. They are joined by multicast address, which is the channel id everywhere.
+  Non-German `langOrder` (`fr` / `it`) moves that language group to the front.
 - **EPG** (`epg.js`): all channels in 6-hour blocks, loaded around "now" and wherever the guide scrolls, reloaded
   after 3 h.
 - **Playback** (`player.js`): HLS goes straight to `<video>`, multicast through the relay, attached with a webOS
@@ -33,9 +34,10 @@ The reasons behind each part are in [Decisions & findings](DECISIONS.md).
 - **Audio** (`player.js`, `tracks.js`): another track means a reload through the relay with only that track
   (`/hls?track=<n>` or `?audio=<pid>`). After two failed starts the player falls back to the default track. Labels
   come from the relay's `/info`, matched to the player's tracks and cached for 30 min.
-- **UI:** each overlay (`banner`, `chlist`, `guide`, `menu`) has `show/hide/visible/onKey`; `main.js` routes keys.
-  Overlays call `actions.tune` / `actions.toast`, so modules have no cycles. The guide shows the video as
-  picture-in-picture by resizing `<video>` (`body.guide-open`).
+- **UI:** each overlay (`banner`, `chlist`, `guide`, `menu`) has `show/hide/visible/onKey`; `main.js` routes keys and
+  overlays call `actions.*` so modules have no cycles. `chlist.js` virtualizes rows; `guide.js` adds a filter/day
+  toolbar and resizes `<video>` for picture-in-picture (`body.guide-open`); `menu.js` holds the audio, stream-info and
+  settings submenus.
 
 ## Relay (`src/service`)
 

@@ -3,6 +3,25 @@
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Programme guide toolbar with filter tabs (`All / ★ / DE / FR / IT / EN / World`), `Now` and `+1 day`, reachable by
+  pressing ▲ from the top row or with the pointer. Opening the guide from favourites starts on ★.
+- Previous channel recall via `0` (multi-digit numbers like `10` still work) or `▶ → Previous`.
+- `FHD` and non-default audio badges on the banner, plus a monogram fallback when a channel logo is missing or fails to
+  load.
+- `Reconnecting…` status below the spinner after two consecutive stream retries.
+- `Stream info` and `Settings` (preferred audio language and DE / FR / IT channel order) in the options menu (`▶`).
+- Position indicator (`2 / 92`) and remembered filter tab in the channel list.
+
+### Changed
+
+- Channel list now renders only the visible rows plus a small buffer instead of all 242 channels at once.
+- In the programme guide, `BACK` returns to Now before closing, and pressing OK on an ended show reports when it ended.
+- Replaced the app icon with a custom high-contrast TV7 launcher icon.
+
 ## [1.3.0] - 2026-12-03
 
 ### Added

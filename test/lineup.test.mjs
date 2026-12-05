@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildLineup, idFromSrc, streamId } from '../src/app/js/channels.js';
+import { buildLineup, channels, filterChannels, idFromSrc, streamId } from '../src/app/js/channels.js';
 
 const M3U = `#EXTM3U
 #EXTINF:0 tvg-logo="https://logos/srf1.png" tvg-name="SRF1.ch" group-title="de", SRF 1
@@ -97,15 +97,66 @@ test('Full HD lists replace the stream of the matching channel, keeping its id, 
   assert.deepEqual([srf1.num, srf1.id, srf1.name], [1, '233.50.230.80:5000', 'SRF 1']);
   assert.equal(srf1.hls, 'https://fhd/api/live/?channel=srf1');
   assert.equal(srf1.stream, '233.50.230.1:5000');
+  assert.equal(srf1.fhd, true);
   assert.equal(streamId(srf1), '233.50.230.1:5000');
   // Other channels are untouched.
   assert.equal(list[1].stream, undefined);
+  assert.equal(list[1].fhd, undefined);
   assert.equal(streamId(list[1]), '233.50.230.26:5000');
 });
 
 test('a missing Full HD list leaves the channels as they are', () => {
   const list = buildLineup(M3U, [api('udp://@233.50.230.80:5000')], { mc: '', hls: FHD.hls });
   assert.equal(list[0].hls, 'https://fhd/api/live/?channel=srf1');
+  assert.equal(list[0].fhd, true);
   assert.equal(streamId(list[0]), '233.50.230.80:5000');
   assert.deepEqual(buildLineup(M3U, []), buildLineup(M3U, [], {}));
+});
+
+test('non-German langOrder moves that language group to the front and renumbers', () => {
+  const m3u = `#EXTM3U
+#EXTINF:0 tvg-logo="" tvg-name="SRF1.ch" group-title="de", SRF 1
+udp://@233.50.230.80:5000
+#EXTINF:0 tvg-logo="" tvg-name="TF1" group-title="fr", TF1
+udp://@233.50.230.101:5000
+#EXTINF:0 tvg-logo="" tvg-name="RTS1" group-title="fr", RTS 1
+udp://@233.50.230.102:5000
+#EXTINF:0 tvg-logo="" tvg-name="RSI1" group-title="it", RSI LA 1
+udp://@233.50.230.103:5000
+`;
+  const apiList = [
+    api('udp://@233.50.230.102:5000', { language: 'fr', langordernum: 1 }),
+    api('udp://@233.50.230.101:5000', { language: 'fr', langordernum: 2 }),
+  ];
+  const fr = buildLineup(m3u, apiList, {}, 'fr');
+  assert.deepEqual(
+    fr.map((c) => [c.num, c.name]),
+    [
+      [1, 'RTS 1'],
+      [2, 'TF1'],
+      [3, 'SRF 1'],
+      [4, 'RSI LA 1'],
+    ],
+  );
+  const it = buildLineup(m3u, apiList, {}, 'it');
+  assert.equal(it[0].name, 'RSI LA 1');
+  assert.equal(it[0].num, 1);
+});
+
+test('filterChannels filters by favourites, language groups, and world', () => {
+  const list = [
+    { id: '1', num: 1, name: 'SRF 1', group: 'de' },
+    { id: '2', num: 2, name: 'RTS 1', group: 'fr' },
+    { id: '3', num: 3, name: 'TRT', group: 'tr' },
+  ];
+  channels.set(list);
+  assert.equal(filterChannels('all').length, 3);
+  assert.deepEqual(
+    filterChannels('fr').map((c) => c.id),
+    ['2'],
+  );
+  assert.deepEqual(
+    filterChannels('world').map((c) => c.id),
+    ['3'],
+  );
 });

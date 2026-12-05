@@ -10,7 +10,7 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
 | 140 multicast channels via the on-TV relay | ✅ Start in ~2 – 3.5 s (ARD/ZDF up to ~6.5 s); reload and audio switch ~1.1 s |
 | Audio switch on HLS channels (`/hls`) | ✅ ~1.3 s, Full HD ~1.9 s, in sync |
 | Full HD SRG channels | ✅ 1080p, start in ~0.7 s |
-| Guide, banner, channel list, options menu, favourites, programme details | ✅ |
+| Guide, banner, channel list, options menu, stream info, settings, favourites, details | ✅ |
 | Audio fallback to the default track, segment retry, 15 s API timeout | ⚠️ Unit tests only, not provoked on a TV |
 | Guide reload every 3 h | ⚠️ Unit tests only, not watched over days |
 | Older webOS versions / other models | ❓ Untested |
@@ -48,11 +48,12 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
       come later and run 12 – 18 s behind live.
 - [ ] **Subtitles:** the multicast streams carry DVB teletext; check whether the player exposes it, or decode it in
       the relay.
-- [ ] Channel list: render only the visible rows (matters on older TVs).
+- [x] Channel list: render only the visible rows (matters on older TVs).
 - [ ] Clean-ups: follow the HLS playlist by media sequence number.
 - [ ] Relay hardening: limit clients; debug features (`keyLog`, `/stats`) behind a flag.
-- [ ] Debug overlay with codec and stream info; mock mode with recorded API responses for CI.
-- [ ] UI languages DE / FR / IT; settings screen (language order, hidden groups, default audio language).
+- [ ] Mock mode with recorded API responses for CI (`Stream info` panel in `▶` is implemented).
+- [ ] UI languages DE / FR / IT and hidden channel groups (preferred audio language and DE / FR / IT channel order are
+      in `▶ → Settings`).
 - [ ] Map ♡ to favourite on remotes where it reaches the app.
 - [ ] Replay, for accounts with a replay entitlement ([API notes](API.md#replay)).
 - [ ] Publish to the Homebrew Channel repository; turn this roadmap into GitHub issues; let Init7 know.
