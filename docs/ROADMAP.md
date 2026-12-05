@@ -34,26 +34,25 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
 
 ## Ideas
 
-- [ ] **Seamless audio switch (PID remapping):** keep the relay connection open and forward the new track's
-      packets under the same PID. No reload, expected < 0.5 s; same codec only. LG's own switch was seamless on a
-      relay stream, so the decoder should cope.
-- [ ] **Fast channel change:** join the neighbours (▲/▼) and the previous channel in advance. Costs each channel's
-      bitrate (~11 Mbit/s in HD) the whole time. Decided against for now.
-- [ ] **Warm up `/hls` when the options menu opens:** would save ~0.3 s (HD) / ~0.8 s (Full HD) per HLS audio
-      switch, at the cost of ~2 segments (10 – 40 MB) downloaded per menu open.
-- [ ] **Faster later HLS audio switches** (~0.6 s instead of ~1.3 s): join the multicast stream after the first
-      switch.
-- [ ] **Start a remembered language straight through `/hls`** by remembering each channel's track list, instead of
-      starting with the default track and reloading. Decided against for now: the first picture would
-      come later and run 12 – 18 s behind live.
-- [ ] **Subtitles:** the multicast streams carry DVB teletext; check whether the player exposes it, or decode it in
-      the relay.
-- [x] Channel list: render only the visible rows (matters on older TVs).
-- [ ] Clean-ups: follow the HLS playlist by media sequence number.
-- [ ] Relay hardening: limit clients; debug features (`keyLog`, `/stats`) behind a flag.
-- [ ] Mock mode with recorded API responses for CI (`Stream info` panel in `▶` is implemented).
-- [ ] UI languages DE / FR / IT and hidden channel groups (preferred audio language and DE / FR / IT channel order are
-      in `▶ → Settings`).
-- [ ] Map ♡ to favourite on remotes where it reaches the app.
-- [ ] Replay, for accounts with a replay entitlement ([API notes](API.md#replay)).
-- [ ] Publish to the Homebrew Channel repository; turn this roadmap into GitHub issues; let Init7 know.
+### Daily use & UX
+
+- [ ] **Prime-time (`20:15`) jump** in the programme guide toolbar alongside `Now` and `+1 day`.
+- [ ] **Custom favourite order:** move channels up/down in the `★` tab rather than keeping M3U numbering.
+- [ ] **Channel search / A–Z jump** for finding a channel across 242 entries without long scrolling.
+- [ ] **UI languages (DE / FR / IT)** and hidden channel groups.
+- [ ] **Map ♡** to favourite on remotes where the key reaches the app.
+
+### Playback & features
+
+- [ ] **Subtitles:** check whether webOS exposes DVB subtitles or teletext natively (`video.textTracks` / `selectTrack`)
+      before considering relay decoding.
+- [ ] **Multicast "no packets" hint:** if a multicast channel receives 0 UDP packets after ~6 s, explain that router
+      IGMP settings or wired Ethernet may be needed instead of retrying silently.
+- [ ] **Replay,** for accounts with a replay entitlement ([API notes](API.md#replay)); needs a tester with Replay.
+
+### Maintenance & distribution
+
+- [ ] **Relay clean-ups:** follow HLS playlists by `#EXT-X-MEDIA-SEQUENCE` and cap concurrent relay clients.
+- [ ] **Mock mode** with recorded API responses for CI.
+- [ ] **Distribution:** publish to the Homebrew Channel repository, track bigger items as GitHub issues, and let Init7
+      know.

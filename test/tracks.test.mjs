@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { labelText, matchesPlayer, trackLabel } from '../src/app/js/tracks.js';
+import { fetchTrackInfo, labelText, matchesPlayer, trackLabel } from '../src/app/js/tracks.js';
 
 const require = createRequire(import.meta.url);
 const { createPmtScanner, parsePmt, crc32, createAudioFilter } = require('../src/service/relay-core.js');
@@ -20,8 +20,10 @@ function packet(pid, section) {
 }
 
 function section(tableId, body) {
-  const len = body.length + 4; // + CRC (not checked)
-  return Buffer.concat([Buffer.from([tableId, 0xb0 | (len >> 8), len & 0xff]), body, Buffer.alloc(4)]);
+  const len = body.length + 4;
+  const head = Buffer.concat([Buffer.from([tableId, 0xb0 | (len >> 8), len & 0xff]), body]);
+  const c = crc32(head);
+  return Buffer.concat([head, Buffer.from([c >>> 24, (c >>> 16) & 0xff, (c >>> 8) & 0xff, c & 0xff])]);
 }
 
 const pat = section(0x00, Buffer.from([0x00, 0x01, 0xc1, 0x00, 0x00, 0x00, 0x01, 0xe1, 0x00])); // program 1 -> PMT 0x100
@@ -35,7 +37,10 @@ function es(type, pid, descriptors) {
 }
 const iso639 = (lang, audioType = 0) =>
   Buffer.concat([Buffer.from([0x0a, 4]), Buffer.from(lang, 'latin1'), Buffer.from([audioType])]);
-const supplementary = (editorial) => Buffer.from([0x7f, 2, 0x06, 0x80 | (editorial << 2)]);
+const supplementary = (editorial, lang) =>
+  lang
+    ? Buffer.concat([Buffer.from([0x7f, 5, 0x06, 0x81 | (editorial << 2)]), Buffer.from(lang, 'latin1')])
+    : Buffer.from([0x7f, 2, 0x06, 0x80 | (editorial << 2)]);
 const ac3 = (componentType) => Buffer.from([0x6a, 2, 0x80, componentType]);
 
 function pmt(streams) {
@@ -276,4 +281,96 @@ test('special codes (mis, qks, mul) match the remuxed "de" and show the real lan
   // arte: HLS reports "mis" itself for the description track
   assert.equal(labelText(trackLabel('mis', { lang: 'mis', purpose: 'description' })), 'MIS · Audio description');
   assert.equal(labelText(trackLabel('mul', { lang: 'mul', purpose: 'clear' })), 'Multilingual · Clean audio');
+});
+
+test('0x7f supplementary language wins over 0x0a regardless of descriptor order, and 0x17 maps to clear', () => {
+  // ARD/arte D order: 0x7f (real language "deu") appears BEFORE 0x0a (legacy "mis" / "qks" / "mul").
+  const ardLike = Buffer.concat([
+    packet(0, pat),
+    packet(
+      0x100,
+      pmt([
+        es(0x03, 274, [supplementary(1, 'deu'), iso639('mis', 0)]),
+        es(0x03, 275, [supplementary(2, 'deu'), iso639('qks', 2)]),
+        es(0x03, 276, [supplementary(0x17, 'deu'), iso639('mul', 0)]),
+      ]),
+    ),
+  ]);
+  assert.deepEqual(
+    parsePmt(ardLike).map((s) => [s.pid, s.lang, s.purpose]),
+    [
+      [274, 'deu', 'description'],
+      [275, 'deu', 'clear'],
+      [276, 'deu', 'clear'],
+    ],
+  );
+});
+
+test('AC-3 placeholder component_type 0x00 is not misread as mono, and NAR infers description without duplicate label', () => {
+  const sample = Buffer.concat([
+    packet(0, pat),
+    packet(0x100, pmt([es(0x06, 987, [ac3(0x00), iso639('deu')]), es(0x03, 914, [iso639('NAR', 0)])])),
+  ]);
+  const [pro7Ac3, bbcNar] = parsePmt(sample);
+  assert.equal(pro7Ac3.codec, 'AC-3');
+  assert.equal(pro7Ac3.channels, null);
+  assert.equal(bbcNar.lang, 'NAR');
+  assert.equal(bbcNar.purpose, 'description');
+  // trackLabel must not emit "Audio description · Audio description" when name is already "Audio description".
+  assert.deepEqual(trackLabel('NAR', bbcNar), { name: 'Audio description', purpose: '', codec: 'MP2' });
+  assert.equal(labelText(trackLabel('NAR', bbcNar)), 'Audio description');
+});
+
+test('corrupted PAT or PMT (bad CRC-32) is rejected until a valid table arrives', () => {
+  const badPmt = Buffer.from(dasErste.subarray(188, 376));
+  badPmt[20] ^= 0xff; // flip a byte inside the PMT section -> invalid CRC
+  const scan = createPmtScanner();
+  assert.equal(scan(dasErste.subarray(0, 188)), null); // valid PAT
+  assert.equal(scan(badPmt), null); // bad PMT rejected
+  const ok = scan(dasErste.subarray(188, 376));
+  assert.equal(ok.length, 4);
+
+  // createAudioFilter also drops a bad PMT without marking ready, then rewrites the next valid PMT.
+  const filter = createAudioFilter(274);
+  const outBad = filter(Buffer.concat([dasErste.subarray(0, 188), badPmt, dataPacket(273)]));
+  assert.deepEqual(pidsOf(outBad), [0]);
+  const outOk = filter(Buffer.concat([dasErste.subarray(188, 376), dataPacket(273), dataPacket(274)]));
+  assert.deepEqual(pidsOf(outOk), [0x100, 274]);
+});
+
+test('sameLang does not false-match unrelated 3-letter codes sharing a 2-letter prefix', () => {
+  assert.ok(!matchesPlayer([{ lang: 'por' }], ['pol']));
+  assert.ok(!matchesPlayer([{ lang: 'ger' }], ['geo']));
+  assert.ok(matchesPlayer([{ lang: 'POR' }], ['pt']));
+  assert.ok(matchesPlayer([{ lang: 'deu' }], ['de']));
+});
+
+test('fetchTrackInfo negatively caches null /info responses to avoid repeated UDP timeouts', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  const prevWindow = globalThis.window;
+  const prevBridge = globalThis.PalmServiceBridge;
+  const prevFetch = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.window = globalThis;
+    globalThis.PalmServiceBridge = class {
+      call() {
+        this.onservicecallback(JSON.stringify({ returnValue: true, port: 8077 }));
+      }
+    };
+    globalThis.fetch = async () => {
+      calls++;
+      return { json: async () => ({ audio: null, error: 'timeout' }) };
+    };
+    assert.equal(await fetchTrackInfo('233.50.230.250:5000'), null);
+    assert.equal(await fetchTrackInfo('233.50.230.250:5000'), null);
+    assert.equal(calls, 1, 'second call within FAIL_TTL uses cached null');
+    t.mock.timers.tick(2 * 60000 + 1);
+    assert.equal(await fetchTrackInfo('233.50.230.250:5000'), null);
+    assert.equal(calls, 2, 'retries after FAIL_TTL expires');
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.PalmServiceBridge = prevBridge;
+    globalThis.fetch = prevFetch;
+  }
 });

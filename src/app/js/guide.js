@@ -96,7 +96,7 @@ function renderInfo() {
   if (!p) {
     info.innerHTML = `
       <div class="g-ch">${ch.num} · ${esc(ch.name)}</div>
-      <div class="g-title dim">No programme information</div>`;
+      <div class="g-title dim">${epg.loading(cursor) ? 'Loading programme guide…' : 'No programme information'}</div>`;
     return;
   }
   const live = p.start <= Date.now() && Date.now() < p.stop;
@@ -147,8 +147,9 @@ function renderGrid() {
         <div class="g-line">`;
     const progs = epg.range(ch.id, viewStart, viewEnd);
     if (!progs.length) {
+      const emptyMsg = epg.loading(viewStart, viewEnd) ? 'Loading programme guide…' : 'No programme information';
       html += `<div class="g-cell empty${rowFocused ? ' focus' : ''}" style="left:0;width:${LINE_W - 6}px">
-        <span class="t">No programme information</span></div>`;
+        <span class="t">${emptyMsg}</span></div>`;
     }
     for (const p of progs) {
       const left = px(Math.max(p.start, viewStart));

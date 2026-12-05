@@ -80,7 +80,7 @@ const AUDIO_STREAM_TYPES = { 0x03: 'MP2', 0x04: 'MP2', 0x0f: 'AAC', 0x11: 'AAC',
 const AC3_CHANNELS = ['mono', 'dual mono', 'stereo', 'stereo', '5.1', '5.1', null, null];
 const AC3_SERVICE = [null, 'music-effects', 'description', 'clear', null, null, null, null];
 const ISO639_AUDIO_TYPE = [null, null, 'clear', 'description'];
-const SUPPLEMENTARY_EDITORIAL = [null, 'description', 'clear', 'spoken-subtitles'];
+const SUPPLEMENTARY_EDITORIAL = { 1: 'description', 2: 'clear', 3: 'spoken-subtitles', 0x17: 'clear' };
 
 // Payload of the TS packet at offset i (after header and adaptation field), or null.
 function packetPayload(ts, i) {
@@ -108,7 +108,7 @@ function readSection(ts, start, pid) {
 
 // PID of the first program's PMT from a PAT section, or -1.
 function pmtPidFromPat(pat) {
-  if (!pat || pat[0] !== 0x00) return -1;
+  if (!pat || pat[0] !== 0x00 || pat.length < 12 || crc32(pat) !== 0) return -1;
   for (let q = 8; q + 4 <= pat.length - 4; q += 4) {
     if (((pat[q] << 8) | pat[q + 1]) !== 0) return ((pat[q + 2] & 0x1f) << 8) | pat[q + 3];
   }
@@ -150,7 +150,7 @@ function createPmtScanner() {
       if (pmtBuf.need >= 3 && pmtBuf.sec.length >= pmtBuf.need) {
         const section = pmtBuf.sec.subarray(0, pmtBuf.need);
         pmtBuf = null;
-        if (section[0] === 0x02) return audioStreams(section);
+        if (section[0] === 0x02 && section.length >= 16 && crc32(section) === 0) return audioStreams(section);
       }
     }
     return null;
@@ -167,20 +167,25 @@ function parsePmt(ts) {
 function audioStreams(pmt) {
   const end = pmt.length - 4; // CRC
   const out = [];
-  for (let q = 12 + (((pmt[10] & 0x0f) << 8) | pmt[11]); q + 5 <= end;) {
+  const start = 12 + (((pmt[10] & 0x0f) << 8) | pmt[11]);
+  for (let q = start; q + 5 <= end;) {
     const type = pmt[q];
-    const esEnd = q + 5 + (((pmt[q + 3] & 0x0f) << 8) | pmt[q + 4]);
+    const esEnd = Math.min(end, q + 5 + (((pmt[q + 3] & 0x0f) << 8) | pmt[q + 4]));
     const s = { pid: ((pmt[q + 1] & 0x1f) << 8) | pmt[q + 2], codec: AUDIO_STREAM_TYPES[type] || null };
     s.lang = '';
     s.purpose = null;
     s.channels = null;
-    for (let d = q + 5; d + 2 <= esEnd; d += 2 + pmt[d + 1]) {
+    let suppLang = '';
+    for (let d = q + 5; d + 2 <= esEnd;) {
       const tag = pmt[d];
-      const b = pmt.subarray(d + 2, d + 2 + pmt[d + 1]);
+      const len = pmt[d + 1];
+      if (d + 2 + len > esEnd) break;
+      const b = pmt.subarray(d + 2, d + 2 + len);
+      d += 2 + len;
       if (tag === 0x0a && b.length >= 4) {
-        s.lang = b.toString('latin1', 0, 3);
+        if (!s.lang) s.lang = b.toString('latin1', 0, 3);
         s.purpose = s.purpose || ISO639_AUDIO_TYPE[b[3]] || null;
-      } else if ((tag === 0x6a || tag === 0x7a) && b.length >= 2 && b[0] & 0x80) {
+      } else if ((tag === 0x6a || tag === 0x7a) && b.length >= 2 && b[0] & 0x80 && b[1]) {
         s.codec = tag === 0x6a ? 'AC-3' : 'E-AC-3';
         s.channels = AC3_CHANNELS[b[1] & 0x07];
         s.purpose = s.purpose || AC3_SERVICE[(b[1] >> 3) & 0x07];
@@ -189,11 +194,13 @@ function audioStreams(pmt) {
       } else if (tag === 0x7c) {
         s.codec = 'AAC';
       } else if (tag === 0x7f && b[0] === 0x06 && b.length >= 2) {
-        // DVB supplementary_audio_descriptor: editorial classification beats the ISO 639 audio type
+        // DVB supplementary_audio_descriptor: editorial classification and language beat ISO 639 regardless of order
         s.purpose = SUPPLEMENTARY_EDITORIAL[(b[1] >> 2) & 0x1f] || s.purpose;
-        if (b[1] & 0x01 && b.length >= 5) s.lang = b.toString('latin1', 2, 5);
+        if (b[1] & 0x01 && b.length >= 5) suppLang = b.toString('latin1', 2, 5);
       }
     }
+    if (suppLang) s.lang = suppLang;
+    if (!s.purpose && /^(nar|qad)$/i.test(s.lang)) s.purpose = 'description';
     if (s.codec) out.push(s);
     q = esEnd;
   }
@@ -315,6 +322,7 @@ function createAudioFilter(keepPid) {
           const { header, raw, sec, need } = pmtBuf;
           pmtBuf = null;
           const section = sec.subarray(0, need);
+          if (section[0] === 0x02 && (section.length < 16 || crc32(section) !== 0)) continue;
           const rewritten = section[0] === 0x02 ? rewritePmt(section, keepPid) : null;
           ready = true;
           if (rewritten) {

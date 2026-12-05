@@ -10,6 +10,7 @@ import { after, before, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const Module = require('module');
+const { crc32 } = require('../src/service/relay-core.js');
 
 const handlers = {};
 const realLoad = Module._load;
@@ -50,10 +51,12 @@ dgram.createSocket = () => {
 const PMT_PID = 0x100;
 function psi(pid, tableId, body) {
   const len = body.length + 4;
+  const sec = Buffer.concat([Buffer.from([tableId, 0xb0 | (len >> 8), len & 0xff]), body]);
+  const c = crc32(sec);
   const p = Buffer.alloc(188, 0xff);
-  Buffer.from([0x47, 0x40 | (pid >> 8), pid & 0xff, 0x10, 0, tableId, 0xb0 | (len >> 8), len & 0xff]).copy(p);
-  body.copy(p, 8);
-  p.fill(0, 8 + body.length, 12 + body.length);
+  Buffer.from([0x47, 0x40 | (pid >> 8), pid & 0xff, 0x10, 0]).copy(p);
+  sec.copy(p, 5);
+  Buffer.from([c >>> 24, (c >>> 16) & 0xff, (c >>> 8) & 0xff, c & 0xff]).copy(p, 5 + sec.length);
   return p;
 }
 const es = (type, pid, lang) =>

@@ -196,13 +196,28 @@ function audioInfo() {
   return { index: i + 1, total: trackLangs.length, lang: trackLangs[i], label: labelOf(i) };
 }
 
+function isAdTrack(i) {
+  const info = trackInfo && trackInfo[i];
+  if (info && info.purpose === 'description') return true;
+  return /^(nar|qad)$/i.test((info && info.lang) || trackLangs[i] || '');
+}
+
 // Track to start with: an explicit choice from the menu, else a track in the preferred language,
 // preferring the main mix over audio description / clean audio when the descriptions are known.
+// When no preference is set and track 0 is audio description (e.g. UK NAR), pick the first main track.
 function initialTrack() {
   if (pendingAudio !== null) return Math.min(pendingAudio, trackLangs.length - 1);
   if (filterGaveUp) return 0;
   const pref = settings.get('audioLang');
-  if (!pref || !isRealLanguage(pref)) return 0;
+  if (!pref || !isRealLanguage(pref)) {
+    if (trackLangs.length > 1 && isAdTrack(0)) {
+      const main = trackLangs.findIndex(
+        (_, i) => !isAdTrack(i) && !(trackInfo && trackInfo[i] && trackInfo[i].purpose),
+      );
+      return main >= 0 ? main : 0;
+    }
+    return 0;
+  }
   const target = langName(pref);
   const candidates = trackLangs
     .map((_, i) => i)
@@ -246,8 +261,10 @@ video.addEventListener('timeupdate', () => {
   if (starting && starting.playingMs !== null && video.currentTime > runBase + 0.05) {
     starting.runningMs = Date.now() - starting.t0;
     starting = null;
+    onTracks();
   }
 });
+video.addEventListener('loadedmetadata', () => onTracks());
 
 video.addEventListener('playing', () => {
   if (starting && starting.playingMs === null) {
@@ -322,9 +339,11 @@ function streamInfo() {
     id: channel.id,
     stream: streamId(channel),
     fhd: !!(channel.fhd || channel.stream),
+    width: video.videoWidth || 0,
+    height: video.videoHeight || 0,
     via: lastVia || (channel.hls ? 'hls' : 'relay'),
     runningMs: same ? same.runningMs : null,
-    audio: a ? labelText(a.label) : null,
+    audio: a ? [labelText(a.label), a.label.codec].filter(Boolean).join(' · ') : null,
   };
 }
 // Capture phase also catches errors from the <source> child, which do not bubble.

@@ -130,9 +130,15 @@ function settingsItems() {
 function infoRows() {
   const info = player.streamInfo();
   if (!info) return [['Status', 'No active stream']];
+  const videoRes =
+    info.width && info.height
+      ? `${info.width}×${info.height}${info.fhd ? ' (Full HD)' : ''}`
+      : info.fhd
+        ? 'Full HD (1080p)'
+        : '–';
   const rows = [
     ['Delivery', VIA_LABELS[info.via] || info.via],
-    ['Quality', info.fhd ? 'Full HD (1080p)' : 'Standard'],
+    ['Video', videoRes],
     ['Audio', info.audio || '–'],
     ['Last start', info.runningMs !== null ? `${(info.runningMs / 1000).toFixed(2)} s` : '–'],
     ['Stream', info.stream],

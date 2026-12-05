@@ -95,8 +95,12 @@ export function createEpgStore(load, clock = Date.now) {
           (e) => {
             entry.loading = false;
             // A failed first load is retried on the next ensure(); a failed refresh keeps the old data for a while.
-            if (!entry.at) blocks.delete(b);
-            else entry.at = clock() - REFRESH + REFRESH_RETRY;
+            if (!entry.at) {
+              blocks.delete(b);
+              listeners.forEach((fn) => fn());
+            } else {
+              entry.at = clock() - REFRESH + REFRESH_RETRY;
+            }
             console.warn('[init7tv] EPG block failed', new Date(b).toISOString(), e);
           },
         ),
@@ -105,11 +109,20 @@ export function createEpgStore(load, clock = Date.now) {
     return Promise.all(jobs);
   }
 
+  function loading(from = clock(), to = from + 1) {
+    for (let b = Math.floor(from / BLOCK) * BLOCK; b < to; b += BLOCK) {
+      const block = blocks.get(b);
+      if (block && block.loading && !block.at) return true;
+    }
+    return false;
+  }
+
   const list = (id) => byChannel.get(id) || [];
 
   return {
     ensure,
     prune,
+    loading,
     onChange: (fn) => listeners.add(fn),
     at: (id, t) => list(id).find((p) => p.start <= t && t < p.stop) || null,
     range: (id, from, to) => list(id).filter((p) => p.stop > from && p.start < to),

@@ -6,5 +6,6 @@ export const actions = {
   previousChannel: () => null,
   tunePrevious: () => {},
   openGuide: () => {},
+  isFavMode: () => false,
   reloadLineup: () => Promise.resolve(),
 };

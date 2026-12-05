@@ -10,8 +10,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Programme guide toolbar with filter tabs (`All / ★ / DE / FR / IT / EN / World`), `Now` and `+1 day`, reachable by
   pressing ▲ from the top row or with the pointer. Opening the guide from favourites starts on ★.
 - Previous channel recall via `0` (multi-digit numbers like `10` still work) or `▶ → Previous`.
-- `FHD` and non-default audio badges on the banner, plus a monogram fallback when a channel logo is missing or fails to
-  load.
+- `FHD`, non-default audio, and `★ List` (when zapping in favourites mode) badges on the banner, plus a monogram
+  fallback when a channel logo is missing or fails to load.
 - `Reconnecting…` status below the spinner after two consecutive stream retries.
 - `Stream info` and `Settings` (preferred audio language and DE / FR / IT channel order) in the options menu (`▶`).
 - Position indicator (`2 / 92`) and remembered filter tab in the channel list.
@@ -21,6 +21,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Channel list now renders only the visible rows plus a small buffer instead of all 242 channels at once.
 - In the programme guide, `BACK` returns to Now before closing, and pressing OK on an ended show reports when it ended.
 - Replaced the app icon with a custom high-contrast TV7 launcher icon.
+
+### Fixed
+
+- Audio track descriptor parsing: DVB supplementary-audio language (`0x7f`) now wins over `0x0a` regardless of
+  descriptor order (fixes ARD/arte tracks showing `mis`/`qks`/`mul` instead of `deu`), AC-3 `component_type = 0x00`
+  is no longer misread as mono, PAT/PMT sections validate CRC-32 and descriptor bounds, `NAR`/`qad` tracks infer
+  audio description cleanly, `sameLang` no longer false-matches unrelated 3-letter codes, and failed `/info` lookups
+  are cached briefly to avoid repeated 4 s timeouts when multicast is unreachable.
+- Startup, audio and relay polish: channels whose track 0 is audio description (`NAR`, e.g. Channel 4) now skip to the
+  main track when no language preference is set; banner and guide show "Loading programme guide…" during initial EPG
+  fetch; `online` events retry immediately after network loss; `Stream info` updates live as resolution and start time
+  arrive; the relay's HLS segment cache is capped at 64 MB and uses WHATWG `URL` instead of legacy `url.parse()`.
 
 ## [1.3.0] - 2026-12-03
 

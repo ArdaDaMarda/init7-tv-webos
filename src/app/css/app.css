@@ -205,6 +205,15 @@ body.guide-open #video {
   color: var(--soft);
   font-weight: 500;
 }
+.b-badge.favmode {
+  margin-left: auto;
+  margin-right: 4px;
+  background: rgba(245, 197, 66, 0.18);
+  color: var(--fav);
+}
+.b-badge.favmode + .b-clock {
+  margin-left: 0;
+}
 .b-clock {
   margin-left: auto;
   font-size: 44px;

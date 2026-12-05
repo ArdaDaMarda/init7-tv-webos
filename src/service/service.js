@@ -4,7 +4,7 @@ const Service = require('webos-service');
 const dgram = require('dgram');
 const http = require('http');
 const https = require('https');
-const { parse: parseUrl, resolve: resolveUrl } = require('url');
+const { URL } = require('url');
 const core = require('./relay-core');
 const { backlog, payload, parseUdpPath, createPmtScanner, parsePmt, createAudioFilter, createStreamBuffer } = core;
 const { name: SERVICE_ID } = require('./package.json'); // written by the build: <app id>.relay
@@ -37,8 +37,10 @@ const HLS_MAX_BACKLOG = 64 * 1024 * 1024;
 // connection log). Responses are kept this long so the probe gets the same segments without a second download.
 const HLS_SEGMENT_TTL = 3000;
 const HLS_PLAYLIST_TTL = 500;
+const HLS_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 const hlsAgent = new https.Agent({ keepAlive: true });
-const hlsCache = new Map(); // URL -> { waiters } while loading, then { body, finalUrl } until the TTL ends
+const hlsCache = new Map(); // URL -> { waiters } while loading, then { body, finalUrl, bytes, timer } until TTL
+let hlsCacheBytes = 0;
 const service = new Service(SERVICE_ID);
 const stats = { started: Date.now(), clients: 0, requests: 0, packets: 0, bytes: 0, dropped: 0, lastError: null };
 const feeds = new Map(); // '<group>:<port>' -> feed, see openFeed
@@ -253,12 +255,31 @@ function fetchBuffer(url, maxBytes, cb, redirects) {
     cb(err, body, url);
   };
   if (!core.allowedHlsUrl(url)) return finish(new Error('host not allowed'));
-  const req = https.get(Object.assign(parseUrl(url), { agent: hlsAgent, timeout: HLS_TIMEOUT_MS }), (r) => {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch (e) {
+    return finish(e);
+  }
+  const opts = {
+    hostname: parsed.hostname,
+    port: parsed.port || undefined,
+    path: parsed.pathname + parsed.search,
+    agent: hlsAgent,
+    timeout: HLS_TIMEOUT_MS,
+  };
+  const req = https.get(opts, (r) => {
     const left = redirects === undefined ? 3 : redirects;
     if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && left > 0) {
       r.resume();
       done = true;
-      fetchBuffer(resolveUrl(url, r.headers.location), maxBytes, cb, left - 1);
+      let nextUrl;
+      try {
+        nextUrl = new URL(r.headers.location, url).href;
+      } catch (e) {
+        return finish(e);
+      }
+      fetchBuffer(nextUrl, maxBytes, cb, left - 1);
       return;
     }
     if (r.statusCode !== 200) {
@@ -280,6 +301,14 @@ function fetchBuffer(url, maxBytes, cb, redirects) {
   req.on('error', finish);
 }
 
+function evictHlsCache(url) {
+  const entry = hlsCache.get(url);
+  if (!entry) return;
+  if (entry.timer) clearTimeout(entry.timer);
+  if (entry.bytes) hlsCacheBytes -= entry.bytes;
+  hlsCache.delete(url);
+}
+
 // fetchBuffer, shared between the connections that ask for the same URL within `ttl` ms.
 function fetchShared(url, maxBytes, ttl, cb) {
   let entry = hlsCache.get(url);
@@ -288,15 +317,24 @@ function fetchShared(url, maxBytes, ttl, cb) {
     else cb(null, entry.body, entry.finalUrl);
     return;
   }
-  entry = { waiters: [cb] };
+  entry = { waiters: [cb], bytes: 0, timer: null };
   hlsCache.set(url, entry);
   fetchBuffer(url, maxBytes, (err, body, finalUrl) => {
     const waiters = entry.waiters;
     entry.waiters = null;
     entry.body = body;
     entry.finalUrl = finalUrl;
-    if (err) hlsCache.delete(url);
-    else setTimeout(() => hlsCache.delete(url), ttl);
+    if (err) {
+      hlsCache.delete(url);
+    } else {
+      entry.bytes = body.length;
+      hlsCacheBytes += entry.bytes;
+      entry.timer = setTimeout(() => evictHlsCache(url), ttl);
+      for (const [k, v] of hlsCache) {
+        if (hlsCacheBytes <= HLS_CACHE_MAX_BYTES) break;
+        if (!v.waiters && k !== url) evictHlsCache(k);
+      }
+    }
     waiters.forEach((w) => w(err, body, finalUrl));
   });
 }

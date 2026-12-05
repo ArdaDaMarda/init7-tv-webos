@@ -148,3 +148,41 @@ test('a failed refresh keeps the old data and waits before retrying', async () =
   await store.ensure(T0, T0 + 6 * H);
   assert.equal(calls, 3);
 });
+
+test('loading() is true only during an initial block fetch and notifies on failure', async () => {
+  let now = T0 + H;
+  let release;
+  let shouldFail = false;
+  let notices = 0;
+  const store = createEpgStore(
+    () =>
+      new Promise((res, rej) => {
+        release = () => (shouldFail ? rej(new Error('offline')) : res([prog('a', 1, 2)]));
+      }),
+    () => now,
+  );
+  store.onChange(() => notices++);
+
+  assert.equal(store.loading(T0 + H), false);
+  const first = store.ensure(T0, T0 + 6 * H);
+  assert.equal(store.loading(T0 + H), true);
+  shouldFail = true;
+  release();
+  await first;
+  assert.equal(store.loading(T0 + H), false);
+  assert.equal(notices, 1, 'failure on initial load notifies listeners');
+
+  shouldFail = false;
+  const second = store.ensure(T0, T0 + 6 * H);
+  assert.equal(store.loading(T0 + H), true);
+  release();
+  await second;
+  assert.equal(store.loading(T0 + H), false);
+
+  // Stale background refresh keeps loading() false because data is already present.
+  now += 3.5 * H;
+  const refresh = store.ensure(T0, T0 + 6 * H);
+  assert.equal(store.loading(T0 + H), false);
+  release();
+  await refresh;
+});

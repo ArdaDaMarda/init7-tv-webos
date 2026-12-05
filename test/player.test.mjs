@@ -246,29 +246,39 @@ test('applyPreferredAudio switches tracks via relay and streamInfo/onState repor
   const { player } = await import('../src/app/js/player.js');
   const { settings } = await import('../src/app/js/settings.js');
   settings.set('audioLang', '');
-  infoResponse = () => ({ audio: null });
+  infoResponse = () => ({
+    audio: [
+      { pid: 503, codec: 'AC-3', lang: 'deu', purpose: null, channels: '5.1' },
+      { pid: 504, codec: 'AC-3', lang: 'eng', purpose: null, channels: '5.1' },
+    ],
+  });
   const states = [];
   player.onState = (s, detail) => states.push({ s, detail });
 
   const ch = {
     id: '233.50.230.80:5000',
-    stream: '233.50.230.1:5000',
+    stream: '233.50.230.91:5000',
     fhd: true,
     hls: 'https://api.tv.init7.net/srf1/index.m3u8',
   };
   player.play(ch);
   video.audioTracks = [{ language: 'de' }, { language: 'en' }];
+  video.videoWidth = 1920;
+  video.videoHeight = 1080;
   video.currentTime = 1;
   fire('playing');
   video.currentTime = 1.5;
   fire('timeupdate');
   await settle();
+  await settle();
 
   const info1 = player.streamInfo();
   assert.equal(info1.via, 'hls');
   assert.equal(info1.fhd, true);
-  assert.equal(info1.stream, '233.50.230.1:5000');
-  assert.equal(info1.audio, 'Deutsch');
+  assert.equal(info1.width, 1920);
+  assert.equal(info1.height, 1080);
+  assert.equal(info1.stream, '233.50.230.91:5000');
+  assert.equal(info1.audio, 'Deutsch · Dolby Digital 5.1');
   assert.ok(info1.runningMs >= 0);
 
   // Changing Preferred audio in Settings switches the running channel via the relay.
@@ -296,4 +306,29 @@ test('applyPreferredAudio switches tracks via relay and streamInfo/onState repor
   assert.equal(retryEvents[0].detail.retries, 1);
   assert.equal(retryEvents[1].detail.retries, 2);
   assert.equal(retryEvents[1].detail.reason, 'error');
+});
+
+test('when no audioLang is set, skips track 0 NAR audio description in favour of the main track, and notifies on metadata/runningMs', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  const { settings } = await import('../src/app/js/settings.js');
+  settings.set('audioLang', '');
+  infoResponse = () => ({ audio: null });
+  let trackNotices = 0;
+  player.onTracks = () => trackNotices++;
+
+  const ch4 = { id: '233.50.230.159:5000', hls: 'https://api.tv.init7.net/ch4/index.m3u8' };
+  player.play(ch4);
+  video.audioTracks = [{ language: 'NAR' }, { language: 'eng' }];
+  video.currentTime = 5;
+  fire('playing');
+  await settle();
+  assert.equal(src(), 'http://127.0.0.1:8077/hls?track=1&url=' + encodeURIComponent(ch4.hls));
+  fire('playing'); // starts the filtered relay stream (sets playingMs and runBase)
+
+  const before = trackNotices;
+  fire('loadedmetadata');
+  assert.equal(trackNotices, before + 1);
+  video.currentTime = 5.5;
+  fire('timeupdate');
+  assert.equal(trackNotices, before + 2);
 });

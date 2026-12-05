@@ -76,10 +76,18 @@ const getEl = (id) => {
   return byId.get(id);
 };
 const docListeners = new Map();
+const winListeners = new Map();
 const storage = new Map();
 
 globalThis.window = globalThis;
 globalThis.window.close = () => {};
+globalThis.window.addEventListener = (type, fn) => {
+  if (!winListeners.has(type)) winListeners.set(type, []);
+  winListeners.get(type).push(fn);
+};
+globalThis.window.emit = (type, ev = {}) => {
+  for (const fn of winListeners.get(type) || []) fn(ev);
+};
 globalThis.localStorage = {
   getItem: (k) => (storage.has(k) ? storage.get(k) : null),
   setItem: (k, v) => storage.set(k, String(v)),
@@ -181,9 +189,9 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   await flush();
   assert.equal(bannerEl.classList.contains('hidden'), true);
 
-  // Now connection is authorised: pressing OK triggers immediate retry, hides status, and tunes with FHD stream.
+  // Now connection is authorised: browser 'online' event triggers immediate retry, hides status, and tunes with FHD stream.
   allowedResponse = { allowed: true, ip: '203.0.113.1' };
-  doc.emit('keydown', { keyCode: 13, key: 'Enter' });
+  globalThis.window.emit('online');
   await flush();
   await flush();
   await flush();
@@ -321,9 +329,16 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   doc.emit('keydown', { keyCode: 461, key: 'Back' });
   assert.equal(getEl('guide').classList.contains('hidden'), true);
 
-  // 9. Banner FHD badge + broken-logo fallback + reconnect message on 2nd retry.
+  // 9. Banner FHD badge + favMode ★ List badge + broken-logo fallback + reconnect message on 2nd retry.
   assert.match(bannerEl.innerHTML, /b-badge fhd/);
+  assert.doesNotMatch(bannerEl.innerHTML, /b-badge favmode/);
   assert.match(bannerEl.innerHTML, /logo fallback/);
+  globalThis.App.channels.toggleFav(fifty[0].id);
+  globalThis.App.tune(fifty[0], { favMode: true });
+  assert.match(bannerEl.innerHTML, /b-badge favmode/);
+  globalThis.App.channels.toggleFav(fifty[0].id); // removing last favourite clears ★ List mode
+  globalThis.App.tune(fifty[0]);
+  assert.doesNotMatch(bannerEl.innerHTML, /b-badge favmode/);
   const logoWrap = makeEl();
   logoWrap.classList.add('logo');
   doc.emit('error', { target: { tagName: 'IMG', parentElement: logoWrap } });

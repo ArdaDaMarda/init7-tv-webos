@@ -4,32 +4,32 @@ import { relay } from './relay.js';
 import { isSpecialLanguage, langName } from './util.js';
 
 const TTL = 30 * 60000;
+const FAIL_TTL = 2 * 60000; // avoid repeated 4 s UDP timeouts when multicast is unreachable
 const cache = new Map(); // channel id -> { audio, time }
 
 // Track info for a channel from the relay, or null (no relay, timeout, no PMT).
 export async function fetchTrackInfo(channelId) {
   const hit = cache.get(channelId);
-  if (hit && Date.now() - hit.time < TTL) return hit.audio;
+  if (hit && Date.now() - hit.time < (hit.audio ? TTL : FAIL_TTL)) return hit.audio;
   await relay.ready();
   const r = await fetch(relay.infoUrl(channelId));
   const { audio } = await r.json();
-  if (audio) cache.set(channelId, { audio, time: Date.now() });
+  cache.set(channelId, { audio: audio || null, time: Date.now() });
   return audio || null;
 }
 
 export const cachedTrackInfo = (channelId) => {
   const hit = cache.get(channelId);
-  return hit && Date.now() - hit.time < TTL ? hit.audio : null;
+  return hit && hit.audio && Date.now() - hit.time < TTL ? hit.audio : null;
 };
 
-const sameLang = (a, b) =>
-  !a ||
-  !b ||
-  isSpecialLanguage(a) ||
-  isSpecialLanguage(b) ||
-  a === b ||
-  langName(a) === langName(b) ||
-  a.slice(0, 2) === b.slice(0, 2);
+const sameLang = (a, b) => {
+  if (!a || !b || isSpecialLanguage(a) || isSpecialLanguage(b)) return true;
+  const la = a.toLowerCase();
+  const lb = b.toLowerCase();
+  if (la === lb || langName(la) === langName(lb)) return true;
+  return (la.length === 2 || lb.length === 2) && la.slice(0, 2) === lb.slice(0, 2);
+};
 
 // The multicast description only applies if it lines up with what the player reports
 // (HLS is a remux of the multicast stream; same tracks in the same order expected).
@@ -57,9 +57,11 @@ function codecLabel(t) {
 export function trackLabel(playerLang, info) {
   const pmtLang = info && info.lang;
   const lang = [pmtLang, playerLang].find((c) => c && !isSpecialLanguage(c)) || pmtLang || playerLang;
+  const name = langName(lang);
+  const rawPurpose = (info && PURPOSE[info.purpose]) || '';
   return {
-    name: langName(lang),
-    purpose: (info && PURPOSE[info.purpose]) || '',
+    name,
+    purpose: rawPurpose === name ? '' : rawPurpose,
     codec: info ? codecLabel(info) : '',
   };
 }

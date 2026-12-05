@@ -109,6 +109,7 @@ actions.openGuide = () => {
   banner.hide();
   guide.show(favMode);
 };
+actions.isFavMode = () => favMode && channels.favourites().length > 0;
 actions.reloadLineup = async () => {
   try {
     await loadChannels();
@@ -350,6 +351,12 @@ document.addEventListener('visibilitychange', () => {
     if (player.current()) banner.show(player.current());
     housekeep();
   }
+});
+
+window.addEventListener('online', () => {
+  if (document.hidden) return;
+  if (authDenied || !player.current() || startTimer) start();
+  else housekeep();
 });
 
 epg.onChange(() => {
