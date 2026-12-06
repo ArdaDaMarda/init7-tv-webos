@@ -7,7 +7,7 @@
   HLS playlists     │   ├─ multicast channel ─► http://127.0.0.1:8077/udp/<group>:<port>│
                     │   ├─ other audio track ─► …/hls?track=<n>&url=<playlist>  (HLS)   │
                     │   │                        …/udp/<group>:<port>?audio=<pid>       │
-                    │   └─ track labels ──────► …/info/<group>:<port>                   │
+                    │   └─ PMT info ──────────► …/info/<group>:<port>                   │
                     │                                   │                               │
  api.init7.net ─────┤                     relay service (src/service, Node.js)          │
   tvchannels.m3u    │                joins the multicast group, serves/filters MPEG-TS; │
@@ -25,19 +25,19 @@ The reasons behind each part are in [Decisions & findings](DECISIONS.md).
   guide load run side by side.
 - **Lineup** (`channels.js`): the M3U gives all 242 channels in order; the channel API adds HLS URLs for 102 and the
   SRG Full HD lists upgrade 7 channels. They are joined by multicast address, which is the channel id everywhere.
-  Non-German `langOrder` (`fr` / `it`) moves that language group to the front.
 - **EPG** (`epg.js`): all channels in 6-hour blocks, loaded around "now" and wherever the guide scrolls, reloaded
   after 3 h.
 - **Playback** (`player.js`): HLS goes straight to `<video>`, multicast through the relay, attached with a webOS
-  `mediaOption` that skips the player's ~4 s pre-roll. A watchdog reloads a stalled stream with backoff.
-  `App.startLog` records the timing of every start.
+  `mediaOption` that skips the player's ~4 s pre-roll. A watchdog reloads a stalled stream with backoff; if an HLS
+  stream stalls (~6 – 9 s) or errors twice, it falls back automatically to multicast for 30 min (cleared on manual
+  reload or if multicast fails to start). `App.startLog` records the timing of every start.
 - **Audio** (`player.js`, `tracks.js`): another track means a reload through the relay with only that track
   (`/hls?track=<n>` or `?audio=<pid>`). After two failed starts the player falls back to the default track. Labels
   come from the relay's `/info`, matched to the player's tracks and cached for 30 min.
 - **UI:** each overlay (`banner`, `chlist`, `guide`, `menu`) has `show/hide/visible/onKey`; `main.js` routes keys and
   overlays call `actions.*` so modules have no cycles. `chlist.js` virtualizes rows; `guide.js` adds a filter/day
-  toolbar and resizes `<video>` for picture-in-picture (`body.guide-open`); `menu.js` holds the audio, stream-info and
-  settings submenus.
+  toolbar and resizes `<video>` for picture-in-picture (`body.guide-open`); `menu.js` holds the audio and stream-info
+  submenus.
 
 ## Relay (`src/service`)
 
@@ -49,7 +49,7 @@ alive. Pure helpers (PMT parsing, CRC-32, audio filter, stream buffer) are in `r
 | `/udp/<group>:<port>` | The multicast stream, starting with a burst of the last 6 s |
 | `/udp/<group>:<port>?audio=<pid>` | The same with only this audio track (PMT rewritten) |
 | `/hls?track=<n>&url=<playlist>` | An HLS channel as one endless MPEG-TS stream with only track n |
-| `/info/<group>:<port>` | The audio tracks from the multicast PMT, as JSON |
+| `/info/<group>:<port>` | The video codec and audio tracks from the multicast PMT, as JSON |
 | `/stats` | Counters, joined channels and the last 30 requests |
 
 ## Build

@@ -5,9 +5,7 @@ import { actions } from './actions.js';
 import { streamId } from './channels.js';
 import { lunaCall } from './luna.js';
 import { relay } from './relay.js';
-import { settings } from './settings.js';
-import { cachedTrackInfo, fetchTrackInfo, labelText, matchesPlayer, trackLabel } from './tracks.js';
-import { isRealLanguage, langName } from './util.js';
+import { cachedPmtInfo, fetchPmtInfo, labelText, matchesPlayer, trackLabel } from './tracks.js';
 
 const video = document.getElementById('video');
 // The relay can deliver an HLS channel with a single audio track (only on the TV, where the relay runs).
@@ -31,11 +29,17 @@ let pendingAudio = null;
 let filteredIndex = null; // track delivered alone by the relay in the current stream, if any
 let trackLangs = []; // languages of the current channel's audio tracks, kept across reloads
 let trackInfo = null; // broadcaster descriptions (incl. PIDs) from the multicast PMT, if they match trackLangs
+let videoCodec = null; // video codec from the multicast PMT ('HEVC', 'H.264', 'MPEG-2', ...)
 // A single-track stream from the relay that fails to start twice in a row is given up: the channel plays
 // its default track instead of retrying a stream that may never come (track gone, relay can't fetch).
 const FILTER_ATTEMPTS = 2;
+const HLS_FALLBACK_MS = 30 * 60000;
+const isMulticast = (addr) => /^(22[4-9]|23\d)\.(?:\d{1,3}\.){2}\d{1,3}:\d{1,5}$/.test(addr || '');
+const hlsFallback = new Map(); // channel id -> timestamp until which broken HLS is bypassed for multicast
 let filterFails = 0;
 let filterGaveUp = false; // until the channel changes or a track is chosen by hand
+let tryingFallback = false; // multicast fallback in progress, committed once playback actually moves
+let fallbackFailed = false; // multicast failed on this tune (e.g. Wi-Fi without IGMP): stay on HLS
 let lastVia = null;
 let onState = () => {};
 let onTracks = () => {};
@@ -73,6 +77,16 @@ const RELAY_OPTION = { option: { bufferControl: { userBufferCtrl: true, bufferin
 const relayType = () =>
   window.PalmServiceBridge ? MP2T + ';mediaOption=' + encodeURIComponent(JSON.stringify(RELAY_OPTION)) : MP2T;
 
+function useHlsFallback(ch) {
+  if (!ch || !ch.hls || !window.PalmServiceBridge || !isMulticast(streamId(ch))) return false;
+  if (tryingFallback && channel === ch) return true;
+  const exp = hlsFallback.get(ch.id);
+  if (!exp) return false;
+  if (Date.now() < exp) return true;
+  hlsFallback.delete(ch.id);
+  return false;
+}
+
 function attach(url, type) {
   clearTimeout(retryTimer);
   retryTimer = 0;
@@ -81,7 +95,14 @@ function attach(url, type) {
   audioApplied = false;
   audioIndex = 0;
   if (url) {
-    lastVia = type.indexOf(MP2T) !== 0 ? 'hls' : url.indexOf('/hls?') >= 0 ? 'relay-hls' : 'relay';
+    lastVia =
+      type.indexOf(MP2T) !== 0
+        ? 'hls'
+        : url.indexOf('/hls?') >= 0
+          ? 'relay-hls'
+          : useHlsFallback(channel)
+            ? 'relay-fallback'
+            : 'relay';
     if (starting) {
       starting.url = url;
       starting.via = lastVia;
@@ -102,14 +123,16 @@ function attach(url, type) {
 }
 
 // HLS where Init7 offers it (fastest start), otherwise multicast through the relay service.
+// A channel whose HLS stream stalled/failed falls back to multicast for HLS_FALLBACK_MS.
 // A non-default audio track always comes from the relay as the stream's only audio track.
 function load() {
   const ch = channel;
   const want = pendingAudio !== null ? pendingAudio : 0;
-  const viaHls = want > 0 && hlsFilter(ch);
+  const fallback = useHlsFallback(ch);
+  const viaHls = want > 0 && !fallback && hlsFilter(ch);
   const pid = !viaHls && want > 0 && trackInfo && trackInfo[want] ? trackInfo[want].pid : null;
   filteredIndex = viaHls || pid ? want : null;
-  if (ch.hls && !viaHls && !pid) {
+  if (ch.hls && !fallback && !viaHls && !pid) {
     attach(ch.hls, 'application/vnd.apple.mpegurl');
     return;
   }
@@ -134,8 +157,11 @@ function play(ch, kind) {
     pendingAudio = null; // a menu choice only applies to the channel it was made on
     filterFails = 0;
     filterGaveUp = false;
+    tryingFallback = false;
+    fallbackFailed = false;
     trackLangs = [];
     trackInfo = null;
+    videoCodec = null;
   }
   channel = ch;
   retries = 0;
@@ -146,9 +172,34 @@ function play(ch, kind) {
 
 function scheduleRetry(reason) {
   if (!channel || retryTimer) return;
+  if (tryingFallback) {
+    // Multicast fallback failed before playback moved (e.g. Wi-Fi without IGMP): return to HLS.
+    tryingFallback = false;
+    fallbackFailed = true;
+    hlsFallback.delete(channel.id);
+  }
+  const canFallback =
+    lastVia === 'hls' &&
+    !fallbackFailed &&
+    !useHlsFallback(channel) &&
+    window.PalmServiceBridge &&
+    isMulticast(streamId(channel));
+  if (canFallback && (reason === 'stalled' || retries >= 1)) {
+    tryingFallback = true;
+    retries = 0;
+    console.warn('[init7tv] HLS ' + reason + ', switching to multicast');
+    attach(null);
+    onState('fallback', { reason });
+    retryTimer = setTimeout(() => {
+      logStart('fallback');
+      load();
+    }, 1000);
+    return;
+  }
   const delay = Math.min(1000 * 2 ** retries, 15000);
   retries++;
   console.warn('[init7tv] playback ' + reason + ', retry in ' + delay + ' ms');
+  if (lastVia === 'relay-fallback' && retries >= 2) hlsFallback.delete(channel.id);
   if (pendingAudio === null && audioIndex) pendingAudio = audioIndex; // keep the chosen track
   if (filteredIndex !== null && !audioApplied && ++filterFails >= FILTER_ATTEMPTS) {
     filterFails = 0;
@@ -202,31 +253,16 @@ function isAdTrack(i) {
   return /^(nar|qad)$/i.test((info && info.lang) || trackLangs[i] || '');
 }
 
-// Track to start with: an explicit choice from the menu, else a track in the preferred language,
-// preferring the main mix over audio description / clean audio when the descriptions are known.
-// When no preference is set and track 0 is audio description (e.g. UK NAR), pick the first main track.
+// Track to start with: an explicit choice from the menu on this channel, else the broadcaster's
+// default track (skipping track 0 if it is audio description, e.g. UK NAR).
 function initialTrack() {
   if (pendingAudio !== null) return Math.min(pendingAudio, trackLangs.length - 1);
   if (filterGaveUp) return 0;
-  const pref = settings.get('audioLang');
-  if (!pref || !isRealLanguage(pref)) {
-    if (trackLangs.length > 1 && isAdTrack(0)) {
-      const main = trackLangs.findIndex(
-        (_, i) => !isAdTrack(i) && !(trackInfo && trackInfo[i] && trackInfo[i].purpose),
-      );
-      return main >= 0 ? main : 0;
-    }
-    return 0;
+  if (trackLangs.length > 1 && isAdTrack(0)) {
+    const main = trackLangs.findIndex((_, i) => !isAdTrack(i) && !(trackInfo && trackInfo[i] && trackInfo[i].purpose));
+    return main >= 0 ? main : 0;
   }
-  const target = langName(pref);
-  const candidates = trackLangs
-    .map((_, i) => i)
-    .filter((i) => {
-      const code = [trackInfo && trackInfo[i] && trackInfo[i].lang, trackLangs[i]].find(isRealLanguage);
-      return !!code && langName(code) === target;
-    });
-  const main = candidates.find((i) => !trackInfo || !trackInfo[i] || !trackInfo[i].purpose);
-  return main !== undefined ? main : candidates.length ? candidates[0] : 0;
+  return 0;
 }
 
 // Plays track `i` (> 0) of the running channel without a pipeline switch: reload via the relay.
@@ -237,18 +273,26 @@ function reloadWithTrack(i) {
   load();
 }
 
-// Fetches the track descriptions; if track `want` (> 0) is waiting for them, switches to it.
+// Fetches the PMT descriptions (video codec and audio tracks); if track `want` (> 0) is waiting
+// for them, switches to it.
 function loadTrackInfo(ch, want) {
-  fetchTrackInfo(streamId(ch)).then(
+  fetchPmtInfo(streamId(ch)).then(
     (info) => {
       if (channel !== ch) return;
-      if (matchesPlayer(info, trackLangs)) {
-        trackInfo = info;
-        onTracks();
+      let changed = false;
+      const codec = (info && info.video && info.video.codec) || null;
+      if (codec && codec !== videoCodec) {
+        videoCodec = codec;
+        changed = true;
+      }
+      if (info && matchesPlayer(info.audio, trackLangs)) {
+        trackInfo = info.audio;
+        changed = true;
         if (want > 0 && audioIndex === 0 && pendingAudio === null) reloadWithTrack(want);
       } else if (want > 0) {
         selectTrack(want); // descriptions don't line up: fall back to LG's (imperfect) selectTrack
       }
+      if (changed) onTracks();
     },
     (e) => {
       console.warn('[init7tv] track info unavailable', e);
@@ -261,6 +305,11 @@ video.addEventListener('timeupdate', () => {
   if (starting && starting.playingMs !== null && video.currentTime > runBase + 0.05) {
     starting.runningMs = Date.now() - starting.t0;
     starting = null;
+    if (tryingFallback && channel) {
+      tryingFallback = false;
+      hlsFallback.set(channel.id, Date.now() + HLS_FALLBACK_MS);
+      actions.toast('Switched to multicast for 30 min', 3500);
+    }
     onTracks();
   }
 });
@@ -281,53 +330,40 @@ video.addEventListener('playing', () => {
     filterFails = 0;
     audioIndex = filteredIndex;
     pendingAudio = null;
+    if (!videoCodec) {
+      const cached = cachedPmtInfo(streamId(channel));
+      if (cached && cached.video && cached.video.codec) videoCodec = cached.video.codec;
+    }
     onTracks();
     return;
   }
   const at = tracks();
   trackLangs = at ? Array.from({ length: at.length }, (_, i) => at[i].language) : [];
-  if (!trackInfo && matchesPlayer(cachedTrackInfo(streamId(channel)), trackLangs))
-    trackInfo = cachedTrackInfo(streamId(channel));
+  const cached = cachedPmtInfo(streamId(channel));
+  if (cached) {
+    if (!videoCodec && cached.video && cached.video.codec) videoCodec = cached.video.codec;
+    if (!trackInfo && matchesPlayer(cached.audio, trackLangs)) trackInfo = cached.audio;
+  }
   const i = initialTrack();
   pendingAudio = null;
   if (i > 0 && (trackInfo || hlsFilter(channel))) {
     reloadWithTrack(i);
-    if (!trackInfo) loadTrackInfo(channel, 0); // labels for the menu
+    if (!cached && window.PalmServiceBridge) loadTrackInfo(channel, 0); // video codec & labels for the menu
   } else if (i > 0 && !window.PalmServiceBridge) {
     selectTrack(i); // desktop browser: no relay, standard audioTracks API
-  } else if (!trackInfo && trackLangs.length > 1) {
-    loadTrackInfo(channel, i); // labels for the menu; switches to track i once its PID is known
+  } else if (!cached && window.PalmServiceBridge) {
+    loadTrackInfo(channel, i); // video codec & labels; switches to track i once its PID is known
+  } else if (videoCodec || trackInfo) {
+    onTracks();
   }
 });
 
-// Plays the given audio track by reloading the stream with it (see the note on audioIndex).
+// Plays the given audio track on the current channel by reloading the stream with it (see the note on audioIndex).
 function selectAudio(i) {
   if (!channel || i < 0 || i >= trackLangs.length || i === activeIndex()) return;
-  // Audio description, clean audio or special-code tracks must not become the default language for other channels.
-  const info = trackInfo && trackInfo[i];
-  const code = info ? (info.purpose ? '' : info.lang || trackLangs[i]) : trackLangs[i];
-  if (isRealLanguage(code)) settings.set('audioLang', code);
   filterFails = 0;
   filterGaveUp = false;
   reloadWithTrack(i);
-}
-
-// Re-evaluates the remembered audioLang preference on the currently playing channel (Settings change).
-function applyPreferredAudio() {
-  if (!channel || !trackLangs.length) return;
-  pendingAudio = null;
-  filterFails = 0;
-  filterGaveUp = false;
-  const want = initialTrack();
-  if (want === activeIndex()) return;
-  if (want === 0 || hlsFilter(channel) || (trackInfo && trackInfo[want])) {
-    reloadWithTrack(want);
-  } else if (!window.PalmServiceBridge) {
-    selectTrack(want);
-    onTracks();
-  } else {
-    loadTrackInfo(channel, want);
-  }
 }
 
 function streamInfo() {
@@ -341,6 +377,7 @@ function streamInfo() {
     fhd: !!(channel.fhd || channel.stream),
     width: video.videoWidth || 0,
     height: video.videoHeight || 0,
+    videoCodec,
     via: lastVia || (channel.hls ? 'hls' : 'relay'),
     runningMs: same ? same.runningMs : null,
     audio: a ? [labelText(a.label), a.label.codec].filter(Boolean).join(' · ') : null,
@@ -351,13 +388,16 @@ video.addEventListener('error', () => scheduleRetry('error'), true);
 video.addEventListener('ended', () => scheduleRetry('ended'));
 
 // Stall watchdog: a live stream whose clock stops advancing gets reloaded.
+// HLS streams with a multicast fallback switch after 2 stuck ticks (~6–9 s); multicast keeps 4 ticks (12 s).
 setInterval(() => {
   if (!channel || retryTimer || document.hidden) return;
   if (video.currentTime !== lastTime) {
     lastTime = video.currentTime;
     stuckTicks = 0;
-  } else if (++stuckTicks >= 4) {
-    scheduleRetry('stalled');
+  } else {
+    const limit =
+      lastVia === 'hls' && !fallbackFailed && window.PalmServiceBridge && isMulticast(streamId(channel)) ? 2 : 4;
+    if (++stuckTicks >= limit) scheduleRetry('stalled');
   }
 }, 3000);
 
@@ -374,11 +414,16 @@ export const player = {
   },
   resume() {
     filterGaveUp = false; // the app was away for a while: try the remembered track again
+    tryingFallback = false;
+    fallbackFailed = false;
     if (channel) play(channel, 'resume');
   },
-  // Restarts the current stream by hand (menu entry), keeping the chosen audio track.
+  // Restarts the current stream by hand (menu entry), keeping the chosen audio track and retrying HLS.
   reload() {
     if (!channel) return;
+    hlsFallback.delete(channel.id);
+    tryingFallback = false;
+    fallbackFailed = false;
     if (pendingAudio === null && audioIndex) pendingAudio = audioIndex;
     play(channel, 'reload');
   },
@@ -394,7 +439,6 @@ export const player = {
   // All audio tracks of the current channel: [{ index, current, label: { name, purpose, codec } }].
   audioTracks: () => trackLangs.map((_, i) => ({ index: i, current: i === activeIndex(), label: labelOf(i) })),
   selectAudio,
-  applyPreferredAudio,
   streamInfo,
   // Switches to the next audio track (colour-key shortcut); returns the new track's info for a toast.
   cycleAudio() {

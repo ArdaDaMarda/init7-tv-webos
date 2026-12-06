@@ -1,41 +1,26 @@
 // Options menu for live TV (the LG AI Magic Remote has no colour or INFO keys).
-// Includes audio track selection, previous channel, stream info and lightweight settings.
+// Includes audio track selection, previous channel and stream info.
 import { actions } from './actions.js';
 import { banner } from './banner.js';
 import { channels } from './channels.js';
-import { APP_VERSION, DEFAULT_LANG_ORDER } from './config.js';
+import { APP_VERSION } from './config.js';
 import { player } from './player.js';
-import { settings } from './settings.js';
 import { labelText } from './tracks.js';
-import { KEY as K, esc, langName } from './util.js';
+import { KEY as K, esc } from './util.js';
 
 const root = document.getElementById('menu');
-const AUDIO_PREFS = [
-  { code: '', label: 'Channel default' },
-  { code: 'de', label: 'Deutsch' },
-  { code: 'fr', label: 'Français' },
-  { code: 'it', label: 'Italiano' },
-  { code: 'en', label: 'English' },
-];
-const LANG_ORDERS = ['de', 'fr', 'it'];
 const VIA_LABELS = {
   hls: 'HLS',
   'relay-hls': 'HLS (relay audio)',
+  'relay-fallback': 'Multicast (HLS fallback)',
   relay: 'Multicast (relay)',
 };
 
-let mode = 'main'; // 'main' | 'audio' | 'settings' | 'info'
+let mode = 'main'; // 'main' | 'audio' | 'info'
 let items = [];
 let focus = 0;
+let mainFocus = 0;
 let timer = 0;
-
-function currentAudioPrefIndex() {
-  const saved = settings.get('audioLang', '');
-  if (!saved) return 0;
-  const target = langName(saved);
-  const idx = AUDIO_PREFS.findIndex((p) => p.code && langName(p.code) === target);
-  return idx >= 0 ? idx : 0;
-}
 
 function mainItems() {
   const ch = player.current();
@@ -79,7 +64,6 @@ function mainItems() {
       },
     },
     { html: 'Stream info <span class="m-more">›</span>', act: () => setMode('info') },
-    { html: 'Settings <span class="m-more">›</span>', act: () => setMode('settings') },
   );
   return list;
 }
@@ -99,46 +83,14 @@ function audioItems() {
   }));
 }
 
-function settingsItems() {
-  const prefIdx = currentAudioPrefIndex();
-  const savedLang = settings.get('audioLang', '');
-  const audioLabel = prefIdx > 0 ? AUDIO_PREFS[prefIdx].label : savedLang ? langName(savedLang) : AUDIO_PREFS[0].label;
-  const order = settings.get('langOrder', DEFAULT_LANG_ORDER);
-  return [
-    {
-      html: `<span>Preferred audio</span><span class="m-val">${esc(audioLabel)} ▸</span>`,
-      act() {
-        const next = AUDIO_PREFS[(currentAudioPrefIndex() + 1) % AUDIO_PREFS.length];
-        settings.set('audioLang', next.code);
-        player.applyPreferredAudio();
-        actions.toast('Preferred audio: ' + next.label);
-      },
-    },
-    {
-      html: `<span>Channel order</span><span class="m-val">${esc(String(order).toUpperCase())} ▸</span>`,
-      act() {
-        const i = LANG_ORDERS.indexOf(order);
-        const next = LANG_ORDERS[(i + 1) % LANG_ORDERS.length];
-        settings.set('langOrder', next);
-        actions.toast(`Channel order: ${next.toUpperCase()} — updating…`);
-        actions.reloadLineup();
-      },
-    },
-  ];
-}
-
 function infoRows() {
   const info = player.streamInfo();
   if (!info) return [['Status', 'No active stream']];
-  const videoRes =
-    info.width && info.height
-      ? `${info.width}×${info.height}${info.fhd ? ' (Full HD)' : ''}`
-      : info.fhd
-        ? 'Full HD (1080p)'
-        : '–';
+  const res = info.width && info.height ? `${info.width}×${info.height}` : '';
+  const videoVal = [res, info.videoCodec].filter(Boolean).join(' · ') || '–';
   const rows = [
     ['Delivery', VIA_LABELS[info.via] || info.via],
-    ['Video', videoRes],
+    ['Video', videoVal],
     ['Audio', info.audio || '–'],
     ['Last start', info.runningMs !== null ? `${(info.runningMs / 1000).toFixed(2)} s` : '–'],
     ['Stream', info.stream],
@@ -149,12 +101,12 @@ function infoRows() {
 
 function buildItems(m) {
   if (m === 'audio') return audioItems();
-  if (m === 'settings') return settingsItems();
   if (m === 'info') return [];
   return mainItems();
 }
 
-function setMode(m) {
+function setMode(m, keepMainFocus = false) {
+  if (mode === 'main' && m !== 'main') mainFocus = focus;
   mode = m;
   items = buildItems(m);
   focus =
@@ -163,7 +115,9 @@ function setMode(m) {
           0,
           player.audioTracks().findIndex((t) => t.current),
         )
-      : 0;
+      : m === 'main' && keepMainFocus
+        ? Math.min(mainFocus, Math.max(0, items.length - 1))
+        : 0;
   render();
 }
 
@@ -173,12 +127,10 @@ function render() {
   const ch = player.current();
   const heads = {
     audio: 'Audio track',
-    settings: 'Settings',
     info: ch ? `Stream info · ${esc(ch.name)}` : 'Stream info',
     main: ch ? `${ch.num} · ${esc(ch.name)}` : 'Options',
   };
   root.classList.toggle('audio', mode === 'audio');
-  root.classList.toggle('settings', mode === 'settings');
   root.classList.toggle('info', mode === 'info');
   const body =
     mode === 'info'
@@ -195,7 +147,7 @@ function render() {
     <div class="m-head">${heads[mode]}</div>
     ${body}
     <div class="hints">
-      ${mode === 'info' ? '' : `<span><i class="key">OK</i>${mode === 'settings' ? 'Change' : 'Select'}</span>`}
+      ${mode === 'info' ? '' : '<span><i class="key">OK</i>Select</span>'}
       <span><i class="key">BACK</i>${mode === 'main' ? 'Close' : 'Back'}</span>
     </div>`;
 }
@@ -240,6 +192,7 @@ export const menu = {
   visible,
   show() {
     banner.hide();
+    mainFocus = 0;
     setMode('main');
     root.classList.remove('hidden');
     armTimer();
@@ -270,7 +223,7 @@ export const menu = {
         break;
       case K.LEFT:
       case K.BACK:
-        if (mode !== 'main') setMode('main');
+        if (mode !== 'main') setMode('main', true);
         else hide();
         break;
       default:

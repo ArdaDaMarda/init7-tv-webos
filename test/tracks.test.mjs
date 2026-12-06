@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { fetchTrackInfo, labelText, matchesPlayer, trackLabel } from '../src/app/js/tracks.js';
+import { fetchPmtInfo, fetchTrackInfo, labelText, matchesPlayer, trackLabel } from '../src/app/js/tracks.js';
 
 const require = createRequire(import.meta.url);
-const { createPmtScanner, parsePmt, crc32, createAudioFilter } = require('../src/service/relay-core.js');
+const { createPmtScanner, parsePmt, parsePmtInfo, crc32, createAudioFilter } = require('../src/service/relay-core.js');
 
 // --- tiny MPEG-TS builder ------------------------------------------------------------------
 
@@ -249,6 +249,20 @@ test('parsePmt lists audio streams with purpose, codec and channels', () => {
   ]);
 });
 
+test('parsePmtInfo extracts video codec (H.264, HEVC, MPEG-2) alongside audio tracks', () => {
+  assert.deepEqual(parsePmtInfo(dasErste).video, { pid: 272, codec: 'H.264' });
+  const hevcSample = Buffer.concat([
+    packet(0, pat),
+    packet(0x100, pmt([es(0x24, 501, []), es(0x06, 503, [ac3(0x04), iso639('deu')])])),
+  ]);
+  assert.deepEqual(parsePmtInfo(hevcSample).video, { pid: 501, codec: 'HEVC' });
+  const mpeg2Sample = Buffer.concat([
+    packet(0, pat),
+    packet(0x100, pmt([es(0x02, 255, []), es(0x03, 256, [iso639('deu')])])),
+  ]);
+  assert.deepEqual(parsePmtInfo(mpeg2Sample).video, { pid: 255, codec: 'MPEG-2' });
+});
+
 test('trackLabel combines language, purpose and codec; unknown codes stay visible', () => {
   const [main, ad, clear, dolby] = parsePmt(dasErste);
   assert.deepEqual(trackLabel('de', main), { name: 'Deutsch', purpose: '', codec: 'MP2' });
@@ -363,7 +377,7 @@ test('fetchTrackInfo negatively caches null /info responses to avoid repeated UD
       return { json: async () => ({ audio: null, error: 'timeout' }) };
     };
     assert.equal(await fetchTrackInfo('233.50.230.250:5000'), null);
-    assert.equal(await fetchTrackInfo('233.50.230.250:5000'), null);
+    assert.equal(await fetchPmtInfo('233.50.230.250:5000'), null);
     assert.equal(calls, 1, 'second call within FAIL_TTL uses cached null');
     t.mock.timers.tick(2 * 60000 + 1);
     assert.equal(await fetchTrackInfo('233.50.230.250:5000'), null);

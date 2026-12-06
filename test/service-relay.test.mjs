@@ -143,6 +143,7 @@ test('/info scans incrementally and answers on the datagram where the PMT arrive
   sock.emit('message', pat);
   sock.emit('message', pmt);
   const json = await resPromise;
+  assert.deepEqual(json.video, { pid: 272, codec: 'H.264' });
   assert.deepEqual(
     json.audio.map((a) => [a.pid, a.lang]),
     [

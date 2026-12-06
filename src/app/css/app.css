@@ -196,9 +196,24 @@ body.guide-open #video {
   font-weight: 600;
   letter-spacing: 0.4px;
 }
+.b-badge + .b-badge {
+  margin-left: 8px;
+}
 .b-badge.fhd {
   background: rgba(61, 127, 245, 0.25);
   color: #9dc0ff;
+}
+.b-badge.hd {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--fg);
+}
+.b-badge.sd {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--dim);
+}
+.b-badge.hevc {
+  background: rgba(46, 184, 134, 0.22);
+  color: #7ee2b8;
 }
 .b-badge.audio {
   background: rgba(255, 255, 255, 0.12);
@@ -738,19 +753,6 @@ body.guide-open #video {
   display: flex;
   align-items: baseline;
   gap: 14px;
-}
-#menu.settings .m-item {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 20px;
-}
-.m-val {
-  color: #8fb4ff;
-  font-size: 28px;
-}
-.m-item.focus .m-val {
-  color: #fff;
 }
 #menu.info {
   width: 720px;

@@ -5,22 +5,35 @@ import { isSpecialLanguage, langName } from './util.js';
 
 const TTL = 30 * 60000;
 const FAIL_TTL = 2 * 60000; // avoid repeated 4 s UDP timeouts when multicast is unreachable
-const cache = new Map(); // channel id -> { audio, time }
+const cache = new Map(); // channel id -> { info: { audio, video } | null, time }
 
-// Track info for a channel from the relay, or null (no relay, timeout, no PMT).
-export async function fetchTrackInfo(channelId) {
+// Video and audio stream descriptions for a channel from the relay's multicast PMT (/info/<group>),
+// or null (no relay, timeout, no PMT).
+export async function fetchPmtInfo(channelId) {
   const hit = cache.get(channelId);
-  if (hit && Date.now() - hit.time < (hit.audio ? TTL : FAIL_TTL)) return hit.audio;
+  if (hit && Date.now() - hit.time < (hit.info ? TTL : FAIL_TTL)) return hit.info;
   await relay.ready();
   const r = await fetch(relay.infoUrl(channelId));
-  const { audio } = await r.json();
-  cache.set(channelId, { audio: audio || null, time: Date.now() });
-  return audio || null;
+  const data = await r.json();
+  const info = data && (data.audio || data.video) ? { audio: data.audio || null, video: data.video || null } : null;
+  cache.set(channelId, { info, time: Date.now() });
+  return info;
+}
+
+export const cachedPmtInfo = (channelId) => {
+  const hit = cache.get(channelId);
+  return hit && hit.info && Date.now() - hit.time < TTL ? hit.info : null;
+};
+
+// Audio track info for a channel from the relay, or null.
+export async function fetchTrackInfo(channelId) {
+  const info = await fetchPmtInfo(channelId);
+  return info ? info.audio : null;
 }
 
 export const cachedTrackInfo = (channelId) => {
-  const hit = cache.get(channelId);
-  return hit && hit.audio && Date.now() - hit.time < TTL ? hit.audio : null;
+  const info = cachedPmtInfo(channelId);
+  return info ? info.audio : null;
 };
 
 const sameLang = (a, b) => {

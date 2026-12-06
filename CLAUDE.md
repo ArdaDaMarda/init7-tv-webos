@@ -25,8 +25,8 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
   server and Luna methods.
 - `scripts/`: `build.mjs`, `deploy.mjs`. App id, title and version come only from `package.json`; never hard-code
   the app id (`__APP_ID__` at build time, `config.js` in the app).
-- `test/`: unit tests. `service-hls.test.mjs` runs the real relay with stubs (port 8077); `player.test.mjs` runs
-  `player.js` against a fake `<video>`.
+- `test/`: unit tests. `service-hls.test.mjs` and `service-relay.test.mjs` run the real relay with stubs (port 8077,
+  falling back to an ephemeral port if busy); `player.test.mjs` and `main.test.mjs` test the app against a fake DOM.
 - `tools/`: debugging helpers, see `tools/README.md`. `tools/probe/` is not linted.
 
 ## Hard rules
@@ -41,14 +41,19 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
   only from `*.init7.net`. Parallel download was measured slower. See [hls-relay](docs/DECISIONS.md#hls-relay).
 - **A single-track stream that fails twice falls back to the default track** (`filterGaveUp` in `player.js`). Keep
   that path, or a missing track retries for good.
+- **Automatic HLS → Multicast fallback** (`hlsFallback` in `player.js`): stalled HLS (~6 – 9 s) or a 2nd HLS error
+  switches to `/udp/<stream>` for 30 min, committed only once `timeupdate` advances (so non-IGMP setups revert to HLS
+  instead of getting stuck). Cleared on manual `reload()`. See DECISIONS → [hls-fallback](docs/DECISIONS.md#hls-fallback).
+- **Empty `<video>` (`attach(null)`) before every relay stream and for the full retry delay** (≥ 1 s), on HLS and
+  relay streams alike, to avoid wedging the webOS media pipeline.
 - **Relay streams carry `bufferingMinTime: 0`** as a webOS `mediaOption` (`relayType()` in `player.js`); without it
   the player prerolls ~4 s. See DECISIONS → [buffer-option](docs/DECISIONS.md#buffer-option). The relay also keeps the
   current channel's last 6 s and bursts them to each new connection. Only the current channel: more joins cost
   bitrate the whole time.
 - **Measure starts with `runningMs`** in `App.startLog`, not `playing`: webOS fires `playing` at the first frame.
 - **The relay never buffers without limit:** a client is dropped at a 32 MB backlog (64 MB for `/hls`).
-- **Track labels come from the multicast PMT** (`/info`). Special codes (`mis`, `mul`, `und`, `zxx`, `nar`,
-  `qaa`–`qtz`) are wildcards when matching and shown as the code, never guessed.
+- **Video codec and track labels come from the multicast PMT** (`/info`). Special codes (`mis`, `mul`, `und`, `zxx`,
+  `nar`, `qaa`–`qtz`) are wildcards when matching and shown as the code, never guessed.
 - **The app stays open for days.** Cached data must expire (guide 3 h, lineup 6 h).
 - **EPG optional fields are often empty;** show a detail only when it exists.
 - **UI changes:** check in desktop Chrome with `tools/cdp.mjs`, then once on the TV. Playback, audio and relay

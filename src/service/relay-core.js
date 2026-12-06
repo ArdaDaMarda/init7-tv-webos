@@ -76,6 +76,7 @@ function newSegments(urls, seen, startCount) {
   return todo;
 }
 
+const VIDEO_STREAM_TYPES = { 0x01: 'MPEG-1', 0x02: 'MPEG-2', 0x10: 'MPEG-4', 0x1b: 'H.264', 0x24: 'HEVC' };
 const AUDIO_STREAM_TYPES = { 0x03: 'MP2', 0x04: 'MP2', 0x0f: 'AAC', 0x11: 'AAC', 0x81: 'AC-3', 0x87: 'E-AC-3' };
 const AC3_CHANNELS = ['mono', 'dual mono', 'stereo', 'stereo', '5.1', '5.1', null, null];
 const AC3_SERVICE = [null, 'music-effects', 'description', 'clear', null, null, null, null];
@@ -116,8 +117,8 @@ function pmtPidFromPat(pat) {
 }
 
 // Incremental PAT/PMT scanner for a live MPEG-TS stream (one UDP datagram at a time).
-// Feed chunks to `scan(chunk)`; returns `audioStreams(pmt)` as soon as a complete PMT is seen, else null.
-function createPmtScanner() {
+// Feed chunks to `scan(chunk)`; returns the validated PMT section Buffer once seen, else null.
+function createPmtSectionScanner() {
   let pmtPid = -1;
   let pmtBuf = null; // { sec, need } while assembling a multi-packet PMT
   return (chunk) => {
@@ -150,10 +151,28 @@ function createPmtScanner() {
       if (pmtBuf.need >= 3 && pmtBuf.sec.length >= pmtBuf.need) {
         const section = pmtBuf.sec.subarray(0, pmtBuf.need);
         pmtBuf = null;
-        if (section[0] === 0x02 && section.length >= 16 && crc32(section) === 0) return audioStreams(section);
+        if (section[0] === 0x02 && section.length >= 16 && crc32(section) === 0) return section;
       }
     }
     return null;
+  };
+}
+
+// Feed chunks to `scan(chunk)`; returns `audioStreams(pmt)` as soon as a complete PMT is seen, else null.
+function createPmtScanner() {
+  const scan = createPmtSectionScanner();
+  return (chunk) => {
+    const sec = scan(chunk);
+    return sec ? audioStreams(sec) : null;
+  };
+}
+
+// Feed chunks to `scan(chunk)`; returns `{ video, audio }` as soon as a complete PMT is seen, else null.
+function createPmtInfoScanner() {
+  const scan = createPmtSectionScanner();
+  return (chunk) => {
+    const sec = scan(chunk);
+    return sec ? { video: videoStream(sec), audio: audioStreams(sec) } : null;
   };
 }
 
@@ -162,6 +181,22 @@ function createPmtScanner() {
 // purpose: 'description' | 'clear' | 'spoken-subtitles' | 'music-effects' | null
 function parsePmt(ts) {
   return createPmtScanner()(ts);
+}
+
+// Describes video and audio streams of an MPEG-TS sample: { video: { pid, codec } | null, audio: [...] }.
+function parsePmtInfo(ts) {
+  return createPmtInfoScanner()(ts);
+}
+
+function videoStream(pmt) {
+  const end = pmt.length - 4; // CRC
+  const start = 12 + (((pmt[10] & 0x0f) << 8) | pmt[11]);
+  for (let q = start; q + 5 <= end;) {
+    const codec = VIDEO_STREAM_TYPES[pmt[q]];
+    if (codec) return { pid: ((pmt[q + 1] & 0x1f) << 8) | pmt[q + 2], codec };
+    q = Math.min(end, q + 5 + (((pmt[q + 3] & 0x0f) << 8) | pmt[q + 4]));
+  }
+  return null;
 }
 
 function audioStreams(pmt) {
@@ -387,7 +422,9 @@ module.exports = {
   parsePlaylist,
   newSegments,
   createPmtScanner,
+  createPmtInfoScanner,
   parsePmt,
+  parsePmtInfo,
   crc32,
   rewritePmt,
   createAudioFilter,

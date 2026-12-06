@@ -63,6 +63,13 @@ player.onState = (s, detail) => {
     spinnerEl.classList.add('hidden');
     reconnectEl.classList.add('hidden');
     banner.refresh();
+  } else if (s === 'fallback') {
+    spinnerEl.classList.remove('hidden');
+    reconnectEl.textContent =
+      detail && detail.reason === 'stalled'
+        ? 'HLS stream stalled — switching to multicast…'
+        : 'HLS stream failed — switching to multicast…';
+    reconnectEl.classList.remove('hidden');
   } else {
     spinnerTimer = setTimeout(() => spinnerEl.classList.remove('hidden'), 1200);
     if (s === 'retry' && detail && detail.retries >= 2) {
@@ -110,22 +117,6 @@ actions.openGuide = () => {
   guide.show(favMode);
 };
 actions.isFavMode = () => favMode && channels.favourites().length > 0;
-actions.reloadLineup = async () => {
-  try {
-    await loadChannels();
-    lastLineup = Date.now();
-    const cur = player.current();
-    const fresh = cur && channels.byId(cur.id);
-    if (fresh) banner.show(fresh);
-    chlist.refresh();
-    guide.refresh();
-    menu.refresh();
-    toast(`Channel order: ${String(settings.get('langOrder', DEFAULT_LANG_ORDER)).toUpperCase()}`);
-  } catch (e) {
-    console.warn('[init7tv] lineup reload failed', e);
-    toast('Could not update channel order');
-  }
-};
 
 function zap(dir) {
   const list = activeList();
@@ -235,6 +226,13 @@ function dispatch(k) {
   if (guide.visible()) return guide.onKey(k);
   if (chlist.visible()) return chlist.onKey(k);
   if (menu.visible()) return menu.onKey(k);
+  if (authDenied) {
+    if (k === K.OK) {
+      start();
+      return true;
+    }
+    return k === K.BACK ? liveKey(k) : true;
+  }
   if (d >= 0) {
     // Pressing 0 on its own recalls the previous channel; 10, 20, 100 still work normally.
     if (d === 0 && !numBuf) {
@@ -256,10 +254,6 @@ function dispatch(k) {
       return true;
     }
     cancelNumber();
-  }
-  if (k === K.OK && authDenied) {
-    start();
-    return true;
   }
   return liveKey(k);
 }
@@ -326,7 +320,9 @@ document.addEventListener('wheel', (e) => {
 });
 
 document.getElementById('video').addEventListener('click', () => {
-  if (!guide.visible() && !chlist.visible() && !menu.visible() && player.current()) banner.show(player.current());
+  if (chlist.visible()) chlist.hide();
+  else if (menu.visible()) menu.hide();
+  else if (!guide.visible() && player.current()) banner.show(player.current());
 });
 
 // Switch broken channel logo images to their text monogram fallback (img errors do not bubble).
@@ -370,16 +366,15 @@ function startChannel() {
 }
 
 async function loadChannels() {
-  const langOrder = settings.get('langOrder', DEFAULT_LANG_ORDER);
   const [apiChannels, m3u, fhd] = await Promise.all([
-    api.channels(langOrder),
+    api.channels(DEFAULT_LANG_ORDER),
     api.m3u().catch((e) => {
       console.warn('[init7tv] M3U not available, showing HLS channels only', e);
       return '';
     }),
     api.fhd(),
   ]);
-  const list = buildLineup(m3u, apiChannels, fhd, langOrder);
+  const list = buildLineup(m3u, apiChannels, fhd);
   if (!list.length) throw new Error('empty channel list');
   channels.set(list);
   settings.set('lineup', list);

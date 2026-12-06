@@ -55,7 +55,7 @@ framework**; the layout is described in [Architecture](docs/ARCHITECTURE.md).
 `node tools/cdp.mjs <ws-url> key:13 wait:500 shot:list.png "eval:App.player.current().name"`.
 DevTools screenshots show the UI only; the video plane is blank.
 
-`window.App` exposes `player`, `channels`, `epg`, `settings`, `keyLog` (last 40 key codes), `startLog` (timing of
+`window.App` exposes `version`, `player`, `channels`, `epg`, `settings`, `keyLog` (last 40 key codes), `startLog` (timing of
 the last 30 stream starts; `runningMs` is when the picture moves) and `tune(channel)`. The
 relay can be queried with `fetch()` from the app's console (`<group>:<port>` is the channel id, e.g.
 `233.50.230.6:5000` for Das Erste):
@@ -63,7 +63,7 @@ relay can be queried with `fetch()` from the app's console (`<group>:<port>` is 
 | Relay URL (on the TV) | Returns |
 |---|---|
 | `http://127.0.0.1:8077/stats` | Counters, joined channels, the last 30 requests |
-| `http://127.0.0.1:8077/info/<group>:<port>` | The channel's audio tracks from the multicast PMT |
+| `http://127.0.0.1:8077/info/<group>:<port>` | The channel's video codec and audio tracks from the multicast PMT |
 | `http://127.0.0.1:8077/udp/<group>:<port>[?audio=<pid>]` | The stream, optionally with one audio track |
 | `http://127.0.0.1:8077/hls?track=<n>&url=<encoded playlist URL>` | An HLS channel with only audio track n |
 
@@ -91,5 +91,5 @@ all come from LG's `@webos-tools/cli`, which pins its tree with a shrinkwrap, so
 
 ## Releasing
 
-Bump `version` in `package.json`, add a `CHANGELOG.md` entry, commit, then `git tag v1.2.3 && git push --tags`.
+Bump `version` in `package.json` and `package-lock.json` (e.g. `npm version <ver> --no-git-tag-version`), add a `CHANGELOG.md` entry, commit, then `git tag v1.2.3 && git push --tags`.
 The release workflow attaches the `.ipk` to a GitHub Release.

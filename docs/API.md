@@ -12,13 +12,14 @@ Base URL: `https://api.tv.init7.net/api/`. Lists use Django REST pagination
 | `GET v4/allowed/` | Access check | `{ ip, allowed, authenticated, replay_grant, feature_flags }`. Without a replay subscription: `authenticated: false`, `replay_grant: null` |
 | `GET tvchannel/?lang_order=de&limit=200` | Channels with HLS (102) | `pk`, `name`, `canonical_name`, `hd`, `src` (`udp://@233.50.230.x:5000`), `hls_src`, `has_hls`, `logo`, `visible`, `ordernum`, `langordernum`, `country`, `language`, `has_replay`, `changed` |
 | `GET epg/?stop__gte=<iso>&start__lte=<iso>&limit=500` | Programme guide, all channels | Optional `channel=<pk>`. Each entry: `pk`, `timeslot {lower, upper}`, `title`, `sub_title`, `desc`, `categories`, the [optional fields](#epg-fields) below, and a nested `channel` object (including its `src`) |
-| `GET live/?channel=<pk>` | HLS playlist | MPEG-TS segments of ~6 s. Returns **HTTP 410** for multicast-only channels |
+| `GET live/?channel=<pk>` | HLS playlist | MPEG-TS segments of ~6 s. Returns **HTTP 410** for multicast-only channels. Init7's HLS remuxers occasionally hit a 33-bit PTS wrap bug (~26.5 h A/V offset) while multicast stays clean; see [HLS fallback](DECISIONS.md#hls-fallback) |
 | `https://api.init7.net/tvchannels.m3u` | Full lineup (242) | `tvg-logo`, `tvg-name`, `group-title` (language), multicast URL |
 | `https://www.init7.net/files/srg-fhd-mc.m3u`, `…/srg-fhd-hls.m3u` | Full HD versions of SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1, RSI LA 2 | Not in the main lineup. Own multicast groups (e.g. SRF 1 FHD `233.50.230.1`, regular `.80`) and HLS on `vtvapi03.sys.init7.net`. HEVC 1920×1080 at 50 fps, ~27 Mbit/s; the regular versions are H.264 1280×720, ~5.7 Mbit/s. Same audio tracks. Matched to the regular channel by `tvg-name` (`SRF1.ch`); the lines have a stray `"` before `tvg-name` |
 
 Init7's HLS playlists (regular and FHD) are single media playlists: every segment carries all audio tracks, there
-are no separate audio renditions (`EXT-X-MEDIA`). `https://api.init7.net/tvchannels.xspf` has the same 242
-channels as the M3U, for VLC (with `network-caching=1000`).
+are no separate audio renditions (`EXT-X-MEDIA`). `https://api.init7.net/tvchannels.m3u?rp=true` lists the same 102
+HLS URLs as `tvchannel/`; `https://api.init7.net/tvchannels.xspf` has the same 242 multicast channels as the M3U, for
+VLC (with `network-caching=1000`).
 
 Not used: `replay/` (needs a replay entitlement), `chunk/`, `credit/`. `GET /api/` lists the endpoints.
 
@@ -56,6 +57,6 @@ Not implemented and not testable without a replay subscription; noted here from 
 - HLS: `#EXT-X-VERSION:6` with 6 s TS segments from `*.cache.tv.init7.net`
 - Multicast: raw MPEG-TS over UDP, `233.50.230.0/24`, port 5000
 - Codecs are broadcast originals (see [decisions](DECISIONS.md#codecs))
-- HLS is a remux with renumbered PIDs (audio from 257) and without the audio purpose descriptors. Multicast keeps the
-  original PIDs and descriptors (e.g. Das Erste: "Audio description for the visually impaired", "Clean audio for
-  the hearing impaired") plus DVB teletext.
+- HLS is a remux with renumbered PIDs (audio from 257) and without the audio purpose (`0x7f`) or AC-3 channel (`0x6a`)
+  descriptors. Multicast keeps the original PIDs and descriptors (e.g. Das Erste: "Audio description for the visually
+  impaired", "Clean audio for the hearing impaired") plus DVB teletext.

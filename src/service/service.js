@@ -6,7 +6,7 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 const core = require('./relay-core');
-const { backlog, payload, parseUdpPath, createPmtScanner, parsePmt, createAudioFilter, createStreamBuffer } = core;
+const { backlog, payload, parseUdpPath, createPmtInfoScanner, parsePmt, createAudioFilter, createStreamBuffer } = core;
 const { name: SERVICE_ID } = require('./package.json'); // written by the build: <app id>.relay
 
 const PORT = 8077;
@@ -432,26 +432,27 @@ function serveHls(target, req, res, rec) {
   poll();
 }
 
-// GET /info/<group>:<port>: joins the group briefly and returns its audio tracks as described in
-// the PMT ({ audio: [{ pid, codec, lang, purpose, channels }] }). The multicast streams keep the
-// broadcasters' descriptors (audio description, clean audio, ...), which Init7's HLS remux drops.
+// GET /info/<group>:<port>: joins the group briefly and returns its video and audio streams as
+// described in the PMT ({ video: { pid, codec }, audio: [{ pid, codec, lang, purpose, channels }] }).
+// The multicast streams keep the broadcasters' descriptors (audio description, clean audio, ...),
+// which Init7's HLS remux drops.
 function describe({ group, port }, res) {
   // The running channel's buffer already holds PMTs (they repeat every ~100 ms), so scan it
   // incrementally without joining a second time or concatenating megabytes.
   const feed = feeds.get(group + ':' + port);
   if (feed && feed.buffer.bytes()) {
-    const scan = createPmtScanner();
+    const scan = createPmtInfoScanner();
     for (const chunk of feed.buffer.chunks()) {
       const known = scan(chunk);
       if (known) {
         res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
-        res.end(JSON.stringify({ audio: known }));
+        res.end(JSON.stringify(known));
         return;
       }
     }
   }
   const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-  const scan = createPmtScanner();
+  const scan = createPmtInfoScanner();
   let size = 0;
   let done = false;
   const finish = (result) => {
@@ -468,15 +469,15 @@ function describe({ group, port }, res) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
     res.end(JSON.stringify(result));
   };
-  const timer = setTimeout(() => finish({ audio: null, error: 'timeout' }), 4000);
+  const timer = setTimeout(() => finish({ audio: null, video: null, error: 'timeout' }), 4000);
   res.on('close', () => finish(null));
   sock.on('message', (buf) => {
     size += buf.length;
-    const audio = scan(payload(buf));
-    if (audio) finish({ audio });
-    else if (size > 4e6) finish({ audio: null, error: 'no PMT found' });
+    const info = scan(payload(buf));
+    if (info) finish(info);
+    else if (size > 4e6) finish({ audio: null, video: null, error: 'no PMT found' });
   });
-  sock.on('error', (e) => finish({ audio: null, error: String(e) }));
+  sock.on('error', (e) => finish({ audio: null, video: null, error: String(e) }));
   sock.bind({ port, address: group, exclusive: false }, () => {
     try {
       sock.addMembership(group);

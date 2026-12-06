@@ -113,36 +113,6 @@ test('a missing Full HD list leaves the channels as they are', () => {
   assert.deepEqual(buildLineup(M3U, []), buildLineup(M3U, [], {}));
 });
 
-test('non-German langOrder moves that language group to the front and renumbers', () => {
-  const m3u = `#EXTM3U
-#EXTINF:0 tvg-logo="" tvg-name="SRF1.ch" group-title="de", SRF 1
-udp://@233.50.230.80:5000
-#EXTINF:0 tvg-logo="" tvg-name="TF1" group-title="fr", TF1
-udp://@233.50.230.101:5000
-#EXTINF:0 tvg-logo="" tvg-name="RTS1" group-title="fr", RTS 1
-udp://@233.50.230.102:5000
-#EXTINF:0 tvg-logo="" tvg-name="RSI1" group-title="it", RSI LA 1
-udp://@233.50.230.103:5000
-`;
-  const apiList = [
-    api('udp://@233.50.230.102:5000', { language: 'fr', langordernum: 1 }),
-    api('udp://@233.50.230.101:5000', { language: 'fr', langordernum: 2 }),
-  ];
-  const fr = buildLineup(m3u, apiList, {}, 'fr');
-  assert.deepEqual(
-    fr.map((c) => [c.num, c.name]),
-    [
-      [1, 'RTS 1'],
-      [2, 'TF1'],
-      [3, 'SRF 1'],
-      [4, 'RSI LA 1'],
-    ],
-  );
-  const it = buildLineup(m3u, apiList, {}, 'it');
-  assert.equal(it[0].name, 'RSI LA 1');
-  assert.equal(it[0].num, 1);
-});
-
 test('filterChannels filters by favourites, language groups, and world', () => {
   const list = [
     { id: '1', num: 1, name: 'SRF 1', group: 'de' },

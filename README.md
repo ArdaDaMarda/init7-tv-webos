@@ -16,15 +16,18 @@ a programme guide.
 
 ## Features
 
-- **All 242 Init7 channels**: 102 via HLS (start in ~0.6 s) and 140 multicast-only channels through a small relay
-  on the TV itself (~2 – 3.5 s, some ARD/ZDF channels up to ~6.5 s). No extra device or router changes. When you zap quickly, only the channel you stop on loads.
-- **Full HD** for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2
+- **All 242 Init7 channels**: 102 via HLS (start in ~0.6 s, with automatic 30-min fallback to multicast if an HLS
+  stream stalls or fails) and 140 multicast-only channels through a small relay on the TV itself (~2 – 3.5 s, some
+  ARD/ZDF channels up to ~6.5 s). No extra device or router changes. When you zap quickly, only the channel you stop on
+  loads.
+- **Full HD (1080p HEVC)** upgrade for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2 (replacing
+  their regular 720p feeds)
 - **Programme guide** with now/next banner, programme details, live picture-in-picture, channel filters and day jump
 - **Channel list** with logos, what's on now, favourites and filters (All / ★ / DE / FR / IT / EN / World)
 - **Audio track list** with the broadcaster's labels ("Deutsch · Audio description", "Dolby Digital 5.1"). Switching
   stays in A/V sync and takes ~1 s on multicast and ~1.3 s on HLS channels (~1.9 s in Full HD; after a switch on
-  HLS, playback runs ~15 s behind live). The language is remembered across channels.
-- Channel number entry, previous channel (`0` or `▶`), resumes the last channel on start, stream info and settings (preferred audio language, DE / FR / IT channel order)
+  HLS, playback runs ~15 s behind live). Each channel starts on its default audio track.
+- Channel number entry, previous channel (`0` or `▶`), resumes the last channel on start and stream info
 - Controls designed for the **LG AI Magic Remote** (no colour buttons needed); classic remotes work too
 
 > **Not affiliated with Init7 or LG.** It works only on an Init7 internet connection, because Init7 grants stream
@@ -33,7 +36,7 @@ a programme guide.
 
 ## How it works
 
-Init7 passes DVB broadcasts through unchanged (MPEG-2/H.264, MP2/AC-3), which browser players can't decode, so the
+Init7 passes DVB broadcasts through unchanged (MPEG-2/H.264/HEVC, MP2/AC-3), which browser players can't decode, so the
 app uses the TV's native player. That player has two limits, which a small relay service on the TV works around:
 
 - It can't open multicast (`udp://`). The relay joins the multicast group and serves the stream over HTTP.
@@ -90,7 +93,7 @@ be used: on webOS 25 the TV catches it and opens its own guide, so the app's gui
 | ▲ ▼ · CH ∧∨ · wheel | Switch channel | Move (CH = page) | Channel (▲ at top = filters & day · CH = page) |
 | OK | Channel list | Watch · **hold = favourite** | Watch (if on now) |
 | ◀ | Programme guide | Previous filter | Earlier programme |
-| ▶ | Options: audio · favourite · previous · details · guide · reload · info · settings | Next filter | Later programme |
+| ▶ | Options: audio · favourite · previous · details · guide · reload · stream info | Next filter | Later programme |
 | 123 → digits (→ OK) | Channel by number (`0` = previous channel); OK switches immediately | | |
 | BACK | Hide banner · press twice to exit | Close | Back to Now · press again to close |
 

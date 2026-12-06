@@ -189,6 +189,12 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   await flush();
   assert.equal(bannerEl.classList.contains('hidden'), true);
 
+  // While authDenied, LEFT/RIGHT must not open empty guide or options overlays over the error status.
+  doc.emit('keydown', { keyCode: 37, key: 'ArrowLeft' });
+  doc.emit('keydown', { keyCode: 39, key: 'ArrowRight' });
+  assert.equal(getEl('guide').classList.contains('hidden'), true);
+  assert.equal(getEl('menu').classList.contains('hidden'), true);
+
   // Now connection is authorised: browser 'online' event triggers immediate retry, hides status, and tunes with FHD stream.
   allowedResponse = { allowed: true, ip: '203.0.113.1' };
   globalThis.window.emit('online');
@@ -329,8 +335,24 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   doc.emit('keydown', { keyCode: 461, key: 'Back' });
   assert.equal(getEl('guide').classList.contains('hidden'), true);
 
-  // 9. Banner FHD badge + favMode ★ List badge + broken-logo fallback + reconnect message on 2nd retry.
-  assert.match(bannerEl.innerHTML, /b-badge fhd/);
+  // 9. Banner resolution badges (from actual videoHeight) + favMode ★ List badge + broken-logo fallback + reconnect message.
+  const { resolutionBadge } = await import('../src/app/js/banner.js');
+  assert.deepEqual(resolutionBadge(0), null);
+  assert.deepEqual(resolutionBadge(576), { label: 'SD', cls: 'sd' });
+  assert.deepEqual(resolutionBadge(720), { label: 'HD', cls: 'hd' });
+  assert.deepEqual(resolutionBadge(1080), { label: 'FHD', cls: 'fhd' });
+  assert.deepEqual(resolutionBadge(2160), { label: '4K', cls: 'fhd' });
+
+  const videoEl = getEl('video');
+  globalThis.App.tune(fifty[0]);
+  videoEl.videoWidth = 1920;
+  videoEl.videoHeight = 1080;
+  videoEl.emit('loadedmetadata');
+  assert.match(bannerEl.innerHTML, /b-badge fhd">FHD/);
+  videoEl.videoWidth = 720;
+  videoEl.videoHeight = 576;
+  videoEl.emit('loadedmetadata');
+  assert.match(bannerEl.innerHTML, /b-badge sd">SD/);
   assert.doesNotMatch(bannerEl.innerHTML, /b-badge favmode/);
   assert.match(bannerEl.innerHTML, /logo fallback/);
   globalThis.App.channels.toggleFav(fifty[0].id);
@@ -344,7 +366,6 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   doc.emit('error', { target: { tagName: 'IMG', parentElement: logoWrap } });
   assert.equal(logoWrap.classList.contains('fallback'), true);
 
-  const videoEl = getEl('video');
   const reconnectEl = getEl('reconnect');
   videoEl.emit('error');
   assert.equal(reconnectEl.classList.contains('hidden'), true, '1st retry stays quiet');
@@ -355,22 +376,31 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   globalThis.App.tune(fifty[1]);
   assert.equal(reconnectEl.classList.contains('hidden'), true, 'tuning clears Reconnecting');
 
-  // 10. Settings submenu in Options menu cycles audioLang and langOrder.
+  // 10. Options menu shows Previous and Stream info (and no Settings submenu); returning keeps focus; clicking video closes it.
   doc.emit('keydown', { keyCode: 39, key: 'ArrowRight' }); // open options menu
   assert.match(getEl('menu').innerHTML, /Previous:/);
   assert.match(getEl('menu').innerHTML, /Stream info/);
-  assert.match(getEl('menu').innerHTML, /Settings/);
-  // Press UP once to wrap to last item ('Settings'), then OK to enter Settings submenu.
+  assert.doesNotMatch(getEl('menu').innerHTML, /Settings/);
+  // Press UP once to wrap to last item ('Stream info'), then OK to enter Stream info panel.
   doc.emit('keydown', { keyCode: 38, key: 'ArrowUp' });
   doc.emit('keydown', { keyCode: 13, key: 'Enter' });
-  assert.equal(getEl('menu').classList.contains('settings'), true);
-  doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // cycle Preferred audio: '' -> 'de'
-  assert.equal(globalThis.App.settings.get('audioLang'), 'de');
-  doc.emit('keydown', { keyCode: 40, key: 'ArrowDown' }); // focus Channel order
-  doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // cycle Channel order: 'de' -> 'fr'
-  assert.equal(globalThis.App.settings.get('langOrder'), 'fr');
-  doc.emit('keydown', { keyCode: 461, key: 'Back' }); // back to main menu
-  assert.equal(getEl('menu').classList.contains('settings'), false);
-  doc.emit('keydown', { keyCode: 461, key: 'Back' }); // close menu
+  assert.equal(getEl('menu').classList.contains('info'), true);
+  doc.emit('keydown', { keyCode: 461, key: 'Back' }); // back to main menu (keeps focus on Stream info)
+  assert.equal(getEl('menu').classList.contains('info'), false);
+  doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // pressing OK re-enters Stream info
+  assert.equal(getEl('menu').classList.contains('info'), true);
+  videoEl.emit('click'); // clicking live video closes open menu
   assert.equal(getEl('menu').classList.contains('hidden'), true);
+
+  // 11. Guide favMode transitions: opening in favMode doesn't lock savedTab to ★, and tuning from All clears favMode.
+  globalThis.App.channels.toggleFav(fifty[0].id);
+  globalThis.App.tune(fifty[0], { favMode: true });
+  doc.emit('keydown', { keyCode: 37, key: 'ArrowLeft' }); // opens guide on ★
+  // Enter toolbar (UP at row 0), move LEFT from ★ to All, press OK to switch to All, then OK to tune ch 1.
+  doc.emit('keydown', { keyCode: 38, key: 'ArrowUp' });
+  doc.emit('keydown', { keyCode: 37, key: 'ArrowLeft' });
+  doc.emit('keydown', { keyCode: 13, key: 'Enter' });
+  doc.emit('keydown', { keyCode: 13, key: 'Enter' });
+  assert.doesNotMatch(bannerEl.innerHTML, /b-badge favmode/, 'tuning from All in guide exits favMode');
+  globalThis.App.channels.toggleFav(fifty[0].id); // clean up favourite
 });

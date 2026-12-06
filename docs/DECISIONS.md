@@ -7,8 +7,8 @@ Why the app is built the way it is. Everything here was measured on an LG G5 (we
 - **Public API, no DRM.** The official Android TV app was inspected only to find its endpoints: a REST API at
   `api.tv.init7.net/api/`, access by IP address, no login. No code from it is used. It is a plain ExoPlayer app with
   no playback tricks worth copying.
-- <a name="codecs"></a>**DVB pass-through codecs.** Streams carry the broadcast originals: MPEG-2 or H.264 video with
-  MP2 or AC-3 audio. Browser players (hls.js/MSE) can't decode MPEG-2 or MP2, which is why generic webOS IPTV apps
+- <a name="codecs"></a>**DVB pass-through codecs.** Streams carry the broadcast originals: MPEG-2, H.264 or HEVC video
+  with MP2 or AC-3 audio. Browser players (hls.js/MSE) can't decode MPEG-2 or MP2, which is why generic webOS IPTV apps
   fail. The TV's native pipeline can, so the app hands every URL straight to `<video>`.
 - **Lineup from the M3U.** The multicast address is the only key shared by the M3U, the channel API and the EPG, so
   it is the channel id everywhere. Init7's Full HD lists replace the stream of 7 SRG channels.
@@ -87,9 +87,32 @@ filter and writes them as one endless stream (`/hls?track=<n>&url=<playlist>`).
 - A failed segment is tried once more after 0.3 s, then skipped. If the stream fails to start twice, the app falls
   back to the default track. The relay fetches only from `https://*.init7.net`.
 - Result: every switch takes ~1.3 s in HD and ~1.9 s in Full HD until the picture moves, in sync. In HD ~0.33 s
-  of that comes before the relay's first byte; in Full HD ~0.8 – 1 s is the download of the first ~20 MB segment.- **Tried and dropped:** downloading the two start segments side by side (slower: 1.7 vs 1.4 s, Full HD 3.1 vs
+  of that comes before the relay's first byte; in Full HD ~0.8 – 1 s is the download of the first ~20 MB segment.
+- **Tried and dropped:** downloading the two start segments side by side (slower: 1.7 vs 1.4 s, Full HD 3.1 vs
   2.1 s), fetching the next segment only after the player took the previous one (no gain), and keeping the multicast
   join on all the time (as fast, but costs the bitrate for as long as HLS is watched).
+
+### <a name="hls-fallback"></a>Automatic HLS → Multicast fallback
+
+Init7's live HLS recorders (`ptvrec*glb03.sys.init7.net`) occasionally hit a 33-bit MPEG-TS PTS wraparound bug where
+the video and audio timestamps inside the remuxed segments diverge by ~95,360 s (~26.5 h, near `2^33 / 90000`). On
+webOS, `<video>` responds with a black screen and spinner, a freeze on the first frame (`readyState` 2, `currentTime`
+stuck), or a 5 s playback-and-freeze loop — observed on ProSieben, 3+, 3+ ADRENALIN and 3+ FOCUS while Init7's raw
+multicast feeds for the exact same channels stayed clean (`A-V < 1 s`).
+
+All 102 HLS channels have a 1:1 multicast counterpart in the M3U lineup, yet HLS stays the default because it starts in
+~0.6 s (vs. ~2 – 3.5 s on multicast) and works on setups without IGMP multicast. To get both fast starts and automatic
+recovery:
+
+- **Trigger:** a stalled HLS stream (2 stuck 3 s watchdog ticks, ~6 – 9 s; healthy Init7 HLS advances in < 2 s) or a
+  second consecutive HLS error empties `<video>` for 1 s, shows *"HLS stream stalled/failed — switching to multicast…"*
+  under the spinner, and switches to `/udp/<stream>` via the relay.
+- **30-minute memory:** the per-channel fallback is committed only once multicast playback actually moves (`timeupdate`
+  advances), showing *"Switched to multicast for 30 min"* and reporting `Multicast (HLS fallback)` in `Stream info`.
+  Zapping away and back within 30 min starts directly on multicast without stalling again; pressing **Reload stream**
+  clears the channel's fallback to retry HLS on demand.
+- **Safe on non-multicast networks:** if the multicast attempt fails or stalls before moving (e.g. Wi-Fi without IGMP),
+  the fallback is discarded immediately and retries stay on HLS instead of bouncing back to unreachable multicast.
 
 ## App
 
@@ -102,6 +125,12 @@ filter and writes them as one endless stream (`/hls?track=<n>&url=<playlist>`).
 - **Fast zapping:** while presses come within 400 ms only the banner follows; the stream starts 250 ms after the last.
 - **The app stays open for days** (TVs suspend apps). Guide blocks are reloaded after 3 h, the lineup every 6 h, and
   every API request gives up after 15 s.
+- **Live resolution and HEVC badges:** the banner's `4K` / `FHD` / `HD` / `SD` badge comes from the decoded
+  `<video>.videoHeight` (not Init7's SRG-FHD list, since other channels like ZDF and 3+ are also 1080), and `HEVC`
+  comes from the multicast PMT's video `stream_type` (`/info`). Full resolution and codec appear in `Stream info`.
+- **No Settings menu or cross-channel audio memory:** filter tabs (`All / ★ / DE / FR / IT / EN / World`) already cover
+  language grouping without reordering channel numbers, and always starting on each channel's default audio track
+  (skipping only a track-0 audio description track like UK `NAR`) preserves ~0.6 s live-edge starts.
 - **EPG fields are often empty** (credits 19%, age rating 26%; year and pictures never), so details show only what
   exists.
 

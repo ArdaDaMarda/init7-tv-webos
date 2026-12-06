@@ -12,6 +12,25 @@ let channel = null;
 let expanded = false;
 let timer = 0;
 
+export function resolutionBadge(height) {
+  if (!height || height <= 0) return null;
+  if (height >= 2160) return { label: '4K', cls: 'fhd' };
+  if (height >= 1080) return { label: 'FHD', cls: 'fhd' };
+  if (height >= 720) return { label: 'HD', cls: 'hd' };
+  return { label: 'SD', cls: 'sd' };
+}
+
+function videoBadges(ch) {
+  const cur = player.current();
+  if (!cur || cur.id !== ch.id) return '';
+  const info = player.streamInfo();
+  if (!info) return '';
+  const res = resolutionBadge(info.height);
+  let html = res ? `<span class="b-badge ${res.cls}">${res.label}</span>` : '';
+  if (info.videoCodec === 'HEVC') html += '<span class="b-badge hevc">HEVC</span>';
+  return html;
+}
+
 function audioBadge(ch) {
   const cur = player.current();
   if (!cur || cur.id !== ch.id) return '';
@@ -24,7 +43,7 @@ function render() {
   if (!channel) return;
   const { now, next } = epg.nowNext(channel.id);
   const fav = channels.isFav(channel.id) ? '<span class="fav">★</span>' : '';
-  const fhd = channel.fhd || channel.stream ? '<span class="b-badge fhd">FHD</span>' : '';
+  const video = videoBadges(channel);
   const audio = audioBadge(channel);
   const favList = actions.isFavMode() ? '<span class="b-badge favmode">★ List</span>' : '';
   const meta = expanded && now ? metaParts(now).join(' · ') : '';
@@ -44,7 +63,7 @@ function render() {
   root.innerHTML = `
     <div class="b-head">
       ${logoHtml(channel, 'div')}
-      <div class="b-chan"><span class="b-num">${channel.num}</span><span class="b-name">${esc(channel.name)}</span>${fav}${fhd}${audio}</div>
+      <div class="b-chan"><span class="b-num">${channel.num}</span><span class="b-name">${esc(channel.name)}</span>${fav}${video}${audio}</div>
       ${favList}<div class="b-clock">${hhmm(Date.now())}</div>
     </div>
     ${nowHtml}

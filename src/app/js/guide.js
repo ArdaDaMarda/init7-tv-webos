@@ -20,6 +20,7 @@ const BAR = [
 ];
 
 let tab = 'all';
+let savedTab = 'all';
 let inBar = false;
 let barIdx = 0;
 let list = [];
@@ -77,7 +78,7 @@ function renderHints() {
   hints.innerHTML = inBar
     ? `<span><i class="key">OK</i>Select</span>
        <span><i class="key">◀▶</i>Choose</span>
-       <span><i class="key">▼</i>Grid</span>
+       ${list.length ? '<span><i class="key">▼</i>Grid</span>' : ''}
        <span><i class="key">BACK</i>${backLabel}</span>`
     : `<span><i class="key">OK</i>Watch</span>
        <span><i class="key">◀▶</i>Time</span>
@@ -185,8 +186,9 @@ function keepVisible() {
   else if (row >= top + ROWS) top = row - ROWS + 1;
 }
 
-function setTab(nextTab) {
+function setTab(nextTab, persist = true) {
   tab = nextTab;
+  if (persist) savedTab = tab;
   list = filterChannels(tab);
   const current = player.current();
   row = Math.max(0, current ? list.findIndex((c) => c.id === current.id) : 0);
@@ -260,7 +262,7 @@ function activate(r, t) {
   const notice = programmeNotice(p);
   if (!notice) {
     hide();
-    actions.tune(ch, tab === 'fav' ? { favMode: true } : {});
+    actions.tune(ch, { favMode: tab === 'fav' });
   } else {
     actions.toast(notice);
   }
@@ -292,8 +294,8 @@ const visible = () => !root.classList.contains('hidden');
 export const guide = {
   visible,
   show(favMode = false) {
-    const startTab = favMode && channels.favourites().length ? 'fav' : tab;
-    setTab(startTab);
+    const startTab = favMode && channels.favourites().length ? 'fav' : savedTab;
+    setTab(startTab, false);
     inBar = !list.length;
     cursor = Date.now();
     viewStart = floorSlot(cursor);
@@ -373,7 +375,16 @@ export const guide = {
         moveRow(1);
         break;
       case K.CH_UP:
-        moveRow(-ROWS);
+        if (row === 0) {
+          inBar = true;
+          barIdx = Math.max(
+            0,
+            BAR.findIndex((b) => b.kind === 'tab' && b.key === tab),
+          );
+          render();
+        } else {
+          moveRow(-ROWS);
+        }
         break;
       case K.CH_DOWN:
         moveRow(ROWS);

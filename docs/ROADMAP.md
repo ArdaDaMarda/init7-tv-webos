@@ -10,8 +10,8 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
 | 140 multicast channels via the on-TV relay | ✅ Start in ~2 – 3.5 s (ARD/ZDF up to ~6.5 s); reload and audio switch ~1.1 s |
 | Audio switch on HLS channels (`/hls`) | ✅ ~1.3 s, Full HD ~1.9 s, in sync |
 | Full HD SRG channels | ✅ 1080p, start in ~0.7 s |
-| Guide, banner, channel list, options menu, stream info, settings, favourites, details | ✅ |
-| Audio fallback to the default track, segment retry, 15 s API timeout | ⚠️ Unit tests only, not provoked on a TV |
+| Guide, banner, channel list, options menu, stream info, favourites, details | ✅ |
+| HLS → Multicast fallback, audio fallback to track 0, segment retry, 15 s API timeout | ⚠️ Unit tests only, not provoked on a TV |
 | Guide reload every 3 h | ⚠️ Unit tests only, not watched over days |
 | Older webOS versions / other models | ❓ Untested |
 
@@ -30,6 +30,8 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
 - [ ] Guide follows schedule changes over a day.
 - [x] Does any channel's PMT span two UDP datagrams? Fixed: `createAudioFilter` and `createPmtScanner` now reassemble
       multi-packet PMTs across datagrams and split rewritten PMTs > 183 bytes.
+- [ ] Provoke the automatic HLS → Multicast fallback on a broken HLS channel (when Init7 hits a PTS wraparound glitch)
+      and verify the switching status message and 30-min confirmation toast on the TV.
 - [ ] Provoke the audio fallback and the segment retry.
 
 ## Ideas
@@ -44,6 +46,11 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
 
 ### Playback & features
 
+- [x] **Automatic HLS → Multicast fallback:** stalled or failing HLS streams (such as Init7's occasional 33-bit PTS
+      wraparound glitches) now switch automatically to multicast via the relay for 30 min, reverting safely if multicast
+      is unreachable.
+- [ ] **Optional "Multicast only" mode:** for setups that prefer live-edge DVB over ~0.6 s HLS starts even when HLS is
+      healthy.
 - [ ] **Subtitles:** check whether webOS exposes DVB subtitles or teletext natively (`video.textTracks` / `selectTrack`)
       before considering relay decoding.
 - [ ] **Multicast "no packets" hint:** if a multicast channel receives 0 UDP packets after ~6 s, explain that router

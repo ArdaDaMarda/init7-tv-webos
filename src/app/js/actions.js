@@ -7,5 +7,4 @@ export const actions = {
   tunePrevious: () => {},
   openGuide: () => {},
   isFavMode: () => false,
-  reloadLineup: () => Promise.resolve(),
 };
