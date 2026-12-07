@@ -28,9 +28,9 @@
     "@eslint/js": "^10.0.1",
     "@webos-tools/cli": "^3.2.6",
     "esbuild": "^0.28.2",
-    "eslint": "^10.13.0",
-    "globals": "^17.13.0",
-    "prettier": "^3.9.10"
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2"
   },
   "allowScripts": {
     "@webos-tools/cli": true,
