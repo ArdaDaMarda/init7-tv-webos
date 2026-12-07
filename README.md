@@ -1,4 +1,4 @@
-# TV for Init7 (webOS)
+# Unofficial TV7 App for LG webOS TVs (Init7)
 
 An unofficial LG webOS TV app for **Init7 TV7**, the IPTV service included with Swiss Init7 fibre connections.
 Init7 ships official apps only for Google TV and Apple TV. This app brings TV7 to LG TVs, natively and with
@@ -122,6 +122,19 @@ Please report your TV in a [compatibility issue](../../issues/new/choose).
 
 On 2026-11-13 and 14 the codebase was reviewed with Anthropic's Claude Fable 5.2 model. The resulting fixes are in
 versions 1.1.0 and 1.2.0 of the [changelog](CHANGELOG.md).
+
+## Deutsch (Kurzübersicht)
+
+**Inoffizielle Open-Source-App für Init7 TV7 auf LG webOS Fernsehern** (z. B. LG OLED G5 / G6 mit webOS 26):
+
+- **Alle 242 TV7-Sender** (102 HLS-Sender + 140 reine Multicast-Sender wie ZDFneo, Phoenix, DMAX, Servus TV) direkt
+  auf dem LG TV über ein kleines lokales Relay — ohne Apple TV, Google TV oder externe Box.
+- **Full HD (1080p HEVC)** für SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 und RSI LA 2.
+- **EPG / Programmführer** mit Live-Bild-in-Bild, Favoriten, Sprachfiltern und lippensynchroner Tonspur-Auswahl
+  (inkl. Dolby Digital, Audiodeskription, Klare Sprache).
+- **Installation:** Kostenlos über den LG **Developer Mode** (`.ipk` aus den [Releases](../../releases)) oder auf
+  gerooteten LG TVs (Homebrew Channel). Funktioniert ausschliesslich an einem Init7-Internetanschluss (ohne Login,
+  ohne DRM).
 
 ## License
 

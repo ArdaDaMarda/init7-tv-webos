@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ardadamarda.github.io/init7-tv-webos/sitemap.xml

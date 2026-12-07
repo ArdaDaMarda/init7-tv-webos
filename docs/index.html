@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Unofficial Init7 TV7 App for LG webOS TVs — Open Source IPTV Client</title>
+    <meta
+      name="description"
+      content="Unofficial open-source Init7 TV7 app for LG webOS TVs. Watch all 242 TV7 channels (HLS &amp; multicast), SRG Full HD 1080p HEVC, EPG with live picture-in-picture, and lip-synced audio tracks natively on LG OLED &amp; webOS TVs — no Apple TV or Google TV needed."
+    />
+    <link rel="canonical" href="https://ardadamarda.github.io/init7-tv-webos/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ardadamarda.github.io/init7-tv-webos/" />
+    <meta property="og:title" content="Unofficial Init7 TV7 App for LG webOS TVs" />
+    <meta
+      property="og:description"
+      content="All 242 Init7 TV7 channels (HLS + multicast relay), SRG 1080p HEVC, EPG with live PiP, and audio track switching natively on LG webOS TVs. Open source, no telemetry."
+    />
+    <meta property="og:image" content="https://ardadamarda.github.io/init7-tv-webos/screenshots/banner.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Unofficial Init7 TV7 App for LG webOS TVs" />
+    <meta
+      name="twitter:description"
+      content="Open-source Init7 TV7 app for LG webOS TVs: all 242 channels (HLS &amp; multicast), EPG, and audio tracks."
+    />
+    <meta name="twitter:image" content="https://ardadamarda.github.io/init7-tv-webos/screenshots/banner.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "TV for Init7 (webOS) — Unofficial Init7 TV7 App",
+        "operatingSystem": "LG webOS",
+        "applicationCategory": "MultimediaApplication",
+        "license": "https://opensource.org/licenses/MIT",
+        "url": "https://ardadamarda.github.io/init7-tv-webos/",
+        "downloadUrl": "https://github.com/ArdaDaMarda/init7-tv-webos/releases/latest",
+        "codeRepository": "https://github.com/ArdaDaMarda/init7-tv-webos",
+        "description": "Unofficial open-source Init7 TV7 client for LG webOS TVs with all 242 HLS and multicast channels, EPG, live picture-in-picture, and audio track selection.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "CHF"
+        }
+      }
+    </script>
+    <style>
+      :root {
+        --bg: #0b0e14;
+        --surface: #131924;
+        --surface-2: #192232;
+        --border: #243045;
+        --text: #edf2f7;
+        --muted: #9fb0c7;
+        --accent: #38bdf8;
+        --accent-strong: #0284c7;
+        --emerald: #34d399;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        background: radial-gradient(circle at top center, #142033 0%, var(--bg) 52%);
+        color: var(--text);
+        line-height: 1.6;
+      }
+
+      a {
+        color: var(--accent);
+        text-decoration: none;
+      }
+
+      a:hover {
+        text-decoration: underline;
+      }
+
+      .wrap {
+        max-width: 1040px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+
+      header {
+        padding: 56px 0 36px;
+        text-align: center;
+      }
+
+      .pill {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        background: rgba(56, 189, 248, 0.14);
+        color: var(--accent);
+        border: 1px solid rgba(56, 189, 248, 0.3);
+        margin-bottom: 16px;
+      }
+
+      h1 {
+        margin: 0 auto 14px;
+        max-width: 780px;
+        font-size: clamp(1.9rem, 4.2vw, 3rem);
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+      }
+
+      .lead {
+        margin: 0 auto 28px;
+        max-width: 700px;
+        color: var(--muted);
+        font-size: 1.1rem;
+      }
+
+      .cta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        justify-content: center;
+        margin-bottom: 36px;
+      }
+
+      .btn {
+        display: inline-block;
+        padding: 12px 22px;
+        border-radius: 10px;
+        font-weight: 600;
+        font-size: 1rem;
+        transition:
+          transform 0.12s ease,
+          background 0.12s ease;
+      }
+
+      .btn:hover {
+        text-decoration: none;
+        transform: translateY(-1px);
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: #071019;
+      }
+
+      .btn-primary:hover {
+        background: #7dd3fc;
+      }
+
+      .btn-secondary {
+        background: var(--surface);
+        color: var(--text);
+        border: 1px solid var(--border);
+      }
+
+      .btn-secondary:hover {
+        background: var(--surface-2);
+      }
+
+      .hero-shot {
+        width: 100%;
+        border-radius: 14px;
+        border: 1px solid var(--border);
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+        display: block;
+      }
+
+      section {
+        padding: 44px 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+      }
+
+      h2 {
+        margin: 0 0 18px;
+        font-size: 1.65rem;
+        letter-spacing: -0.01em;
+      }
+
+      h3 {
+        margin: 0 0 8px;
+        font-size: 1.1rem;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 16px;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px;
+      }
+
+      .card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.96rem;
+      }
+
+      .shots {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 18px;
+      }
+
+      figure {
+        margin: 0;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+
+      figure img {
+        width: 100%;
+        display: block;
+      }
+
+      figcaption {
+        padding: 12px 14px;
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+
+      ol.steps {
+        margin: 0;
+        padding-left: 20px;
+      }
+
+      ol.steps li {
+        margin-bottom: 10px;
+        color: var(--muted);
+      }
+
+      ol.steps strong {
+        color: var(--text);
+      }
+
+      code {
+        background: rgba(255, 255, 255, 0.08);
+        padding: 2px 6px;
+        border-radius: 5px;
+        font-size: 0.9em;
+        color: #e2e8f0;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+
+      th,
+      td {
+        text-align: left;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border);
+        font-size: 0.95rem;
+      }
+
+      th {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      td {
+        color: var(--muted);
+      }
+
+      tr:last-child td {
+        border-bottom: none;
+      }
+
+      .note {
+        margin-top: 20px;
+        padding: 14px 16px;
+        border-radius: 10px;
+        background: rgba(52, 211, 153, 0.08);
+        border: 1px solid rgba(52, 211, 153, 0.28);
+        color: #d1fae5;
+        font-size: 0.95rem;
+      }
+
+      footer {
+        padding: 36px 0 56px;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        color: var(--muted);
+        font-size: 0.9rem;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div class="pill">Open Source · LG webOS · MIT License</div>
+        <h1>Unofficial Init7 TV7 App for LG webOS TVs</h1>
+        <p class="lead">
+          Init7 only ships official TV7 apps for Apple TV and Google TV. This open-source webOS app brings all
+          <strong>242 Init7 TV7 channels</strong>, EPG with live picture-in-picture, and audio track switching natively
+          to your LG Smart TV — no external box or router setup required.
+        </p>
+        <div class="cta">
+          <a class="btn btn-primary" href="https://github.com/ArdaDaMarda/init7-tv-webos/releases/latest">
+            Download Latest .ipk
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/ArdaDaMarda/init7-tv-webos">View on GitHub</a>
+        </div>
+        <img
+          class="hero-shot"
+          src="screenshots/banner.png"
+          alt="Unofficial Init7 TV7 webOS app info banner showing programme details, resolution and audio badges"
+        />
+      </header>
+
+      <main>
+        <section id="features">
+          <h2>Key Features</h2>
+          <div class="grid">
+            <article class="card">
+              <h3>All 242 Init7 Channels</h3>
+              <p>
+                Plays all 102 HLS channels (~0.6 s start, with automatic 30-min multicast fallback on HLS glitches) plus
+                all 140 multicast-only channels (ZDFneo, Phoenix, DMAX, Servus TV…) through a lightweight relay service
+                running directly on the TV.
+              </p>
+            </article>
+            <article class="card">
+              <h3>SRG Full HD (1080p HEVC)</h3>
+              <p>
+                Automatically upgrades SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2 to Init7’s 1080p
+                50 fps HEVC feeds, while displaying live decoded resolution and HEVC badges.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Programme Guide (EPG) + Live PiP</h3>
+              <p>
+                Now/next info banner, rich programme details, and a scrollable guide grid with live picture-in-picture,
+                language filters (DE / FR / IT / EN / World), favourites, and day jump.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Lip-Synced Audio Track Switching</h3>
+              <p>
+                Shows broadcaster track labels (Dolby Digital 5.1, Audio description, Clean audio) read from the DVB PMT
+                and filters audio via the on-TV relay so switching never loses A/V sync.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Built for LG AI Magic Remote</h3>
+              <p>
+                Designed for modern LG Magic Remotes (including MR25 without colour or INFO buttons): arrows, wheel, OK,
+                hold-OK for favourites, and 123 number entry. Classic remotes and pointer work too.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Private &amp; Open Source</h3>
+              <p>
+                No login, no account, no DRM, no telemetry. Works directly on any Init7 fibre connection using Init7’s
+                public TV7 endpoints. Zero runtime npm dependencies.
+              </p>
+            </article>
+          </div>
+        </section>
+
+        <section id="screenshots">
+          <h2>Screenshots</h2>
+          <div class="shots">
+            <figure>
+              <img
+                src="screenshots/channel-list.png"
+                alt="Channel list in the Init7 TV7 webOS app with logos, current programmes and language filters"
+              />
+              <figcaption>
+                Virtualized channel list with logos, now-playing info, favourites and language tabs.
+              </figcaption>
+            </figure>
+            <figure>
+              <img
+                src="screenshots/guide.png"
+                alt="Electronic Programme Guide (EPG) with live picture-in-picture on LG webOS"
+              />
+              <figcaption>Programme guide with live picture-in-picture, filter toolbar and day jump.</figcaption>
+            </figure>
+            <figure>
+              <img
+                src="screenshots/audio-tracks.png"
+                alt="Audio track selection showing Dolby Digital, audio description and clean audio on Das Erste"
+              />
+              <figcaption>Broadcaster DVB audio labels on Das Erste with in-sync track switching.</figcaption>
+            </figure>
+          </div>
+        </section>
+
+        <section id="install">
+          <h2>How to Install on Your LG TV</h2>
+          <ol class="steps">
+            <li>
+              <strong>Enable LG Developer Mode (free):</strong> Sign in at
+              <a href="https://webostv.developer.lge.com">webostv.developer.lge.com</a>, install the
+              <em>Developer Mode</em> app from the LG Content Store on your TV, turn
+              <strong>Dev Mode Status</strong> and <strong>Key Server</strong> on.
+            </li>
+            <li>
+              <strong>Download the latest <code>.ipk</code>:</strong> Grab the newest release from the
+              <a href="https://github.com/ArdaDaMarda/init7-tv-webos/releases/latest">GitHub Releases page</a>.
+            </li>
+            <li>
+              <strong>Install via webOS Dev Manager or CLI:</strong> Connect to your TV and install the
+              <code>.ipk</code>. Full step-by-step instructions (including rooted TVs / Homebrew Channel) are in the
+              <a href="https://github.com/ArdaDaMarda/init7-tv-webos#install">README</a>.
+            </li>
+          </ol>
+          <div class="note">
+            <strong>Requirement:</strong> An active Swiss <strong>Init7</strong> internet connection (Init7 grants TV7
+            access by IP address). Not affiliated with Init7 or LG.
+          </div>
+        </section>
+
+        <section id="compatibility">
+          <h2>Tested LG webOS TVs</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>TV Model</th>
+                <th>webOS / Firmware</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>LG OLED65G59LS (G5, 2025)</td>
+                <td>webOS 26 (43.21.77)</td>
+                <td>Tested (Developer Mode &amp; rooted)</td>
+              </tr>
+              <tr>
+                <td>LG OLED65G67LW (G6, 2026)</td>
+                <td>webOS 26 (43.21.79)</td>
+                <td>Tested (HLS, multicast &amp; relay audio)</td>
+              </tr>
+              <tr>
+                <td>Older LG webOS models</td>
+                <td>webOS 5 – 25</td>
+                <td>
+                  Targets webOS 5 syntax (Chrome 68);
+                  <a href="https://github.com/ArdaDaMarda/init7-tv-webos/issues/new/choose">report your TV</a>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="deutsch" lang="de">
+          <h2>Deutsch — Init7 TV7 auf LG webOS Fernsehern</h2>
+          <p class="lead" style="margin-left: 0; max-width: none">
+            Da Init7 offiziell nur TV7-Apps für Apple TV und Google TV anbietet, bringt diese inoffizielle
+            Open-Source-App <strong>alle 242 TV7-Sender</strong> (102 HLS-Sender + 140 reine Multicast-Sender) direkt
+            auf LG OLED und andere LG webOS Fernseher — inklusive <strong>SRG Full HD (1080p HEVC)</strong>, EPG mit
+            Live-Bild-in-Bild, Favoriten und lippensynchroner Tonspur-Auswahl (Dolby Digital, Audiodeskription, Klare
+            Sprache). Die Installation erfolgt kostenlos über den LG <strong>Developer Mode</strong> oder auf gerooteten
+            Geräten (Homebrew Channel). Funktioniert ausschliesslich an einem Init7-Anschluss, ohne Login und ohne
+            Zusatzgerät.
+          </p>
+        </section>
+      </main>
+
+      <footer>
+        <p>
+          <a href="https://github.com/ArdaDaMarda/init7-tv-webos">GitHub Repository</a> ·
+          <a href="https://github.com/ArdaDaMarda/init7-tv-webos/releases/latest">Releases (.ipk)</a> ·
+          <a href="https://github.com/ArdaDaMarda/init7-tv-webos/blob/main/docs/DECISIONS.md">Technical Decisions</a> ·
+          <a href="https://github.com/ArdaDaMarda/init7-tv-webos/issues">Issues &amp; Compatibility Reports</a>
+        </p>
+        <p>MIT License · Unofficial project, not affiliated with Init7 or LG.</p>
+      </footer>
+    </div>
+  </body>
+</html>
