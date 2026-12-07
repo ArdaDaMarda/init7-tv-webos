@@ -32,7 +32,7 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
 ## Hard rules
 
 - **Native `<video>` only.** DVB codecs (MPEG-2, MP2) don't play in hls.js/MSE.
-- **Target `chrome68`.** No runtime dependencies, no UI framework.
+- **Target `chrome68` (app) and Node 8 syntax (`src/service/`, no `?.`/`??`).** No runtime dependencies, no UI framework.
 - **Multicast goes through the relay** (`/udp/<group>:<port>`); the web engine can't open `udp://`.
 - **Never switch audio tracks inside the webOS player.** It desyncs, and on HLS `selectTrack` froze the picture for
   8 – 12 s. Reload through the relay with only the chosen track: `/hls?track=<n>` (HLS) or `?audio=<pid>`
@@ -52,8 +52,10 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
   bitrate the whole time.
 - **Measure starts with `runningMs`** in `App.startLog`, not `playing`: webOS fires `playing` at the first frame.
 - **The relay never buffers without limit:** a client is dropped at a 32 MB backlog (64 MB for `/hls`).
-- **Video codec and track labels come from the multicast PMT** (`/info`). Special codes (`mis`, `mul`, `und`, `zxx`,
-  `nar`, `qaa`–`qtz`) are wildcards when matching and shown as the code, never guessed.
+- **Video codec and track labels come from the multicast PMT** (`/info/<group>:<port>[?hls=<url>]`), falling back after
+  2 s to a 64 KB HLS `Range` probe (`HTTP 206`, remuxed PIDs stripped, cached 5 min) if multicast is unreachable.
+  Special codes (`mis`, `mul`, `und`, `zxx`, `nar`, `qaa`–`qtz`) are wildcards when matching and shown as the code,
+  never guessed.
 - **The app stays open for days.** Cached data must expire (guide 3 h, lineup 6 h).
 - **EPG optional fields are often empty;** show a detail only when it exists.
 - **UI changes:** check in desktop Chrome with `tools/cdp.mjs`, then once on the TV. Playback, audio and relay

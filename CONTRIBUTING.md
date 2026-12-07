@@ -63,7 +63,7 @@ relay can be queried with `fetch()` from the app's console (`<group>:<port>` is 
 | Relay URL (on the TV) | Returns |
 |---|---|
 | `http://127.0.0.1:8077/stats` | Counters, joined channels, the last 30 requests |
-| `http://127.0.0.1:8077/info/<group>:<port>` | The channel's video codec and audio tracks from the multicast PMT |
+| `http://127.0.0.1:8077/info/<group>:<port>[?hls=<url>]` | The channel's video codec and audio tracks from the multicast PMT (optional HLS `Range` fallback if multicast is unreachable) |
 | `http://127.0.0.1:8077/udp/<group>:<port>[?audio=<pid>]` | The stream, optionally with one audio track |
 | `http://127.0.0.1:8077/hls?track=<n>&url=<encoded playlist URL>` | An HLS channel with only audio track n |
 

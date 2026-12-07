@@ -7,7 +7,7 @@
   HLS playlists     │   ├─ multicast channel ─► http://127.0.0.1:8077/udp/<group>:<port>│
                     │   ├─ other audio track ─► …/hls?track=<n>&url=<playlist>  (HLS)   │
                     │   │                        …/udp/<group>:<port>?audio=<pid>       │
-                    │   └─ PMT info ──────────► …/info/<group>:<port>                   │
+                    │   └─ PMT info ──────────► …/info/<group>:<port>[?hls=<url>]       │
                     │                                   │                               │
  api.init7.net ─────┤                     relay service (src/service, Node.js)          │
   tvchannels.m3u    │                joins the multicast group, serves/filters MPEG-TS; │
@@ -24,13 +24,16 @@ The reasons behind each part are in [Decisions & findings](DECISIONS.md).
 - **Startup** (`main.js`): plays the cached lineup's last channel at once; the access check, lineup reload and
   guide load run side by side.
 - **Lineup** (`channels.js`): the M3U gives all 242 channels in order; the channel API adds HLS URLs for 102 and the
-  SRG Full HD lists upgrade 7 channels. They are joined by multicast address, which is the channel id everywhere.
+  SRG Full HD lists upgrade 7 channels. They are joined by multicast address, which is the channel id everywhere. Text
+  and JSON fetches retry twice, and transient failures preserve previously cached FHD streams and the 242-channel M3U
+  lineup.
 - **EPG** (`epg.js`): all channels in 6-hour blocks, loaded around "now" and wherever the guide scrolls, reloaded
   after 3 h.
 - **Playback** (`player.js`): HLS goes straight to `<video>`, multicast through the relay, attached with a webOS
   `mediaOption` that skips the player's ~4 s pre-roll. A watchdog reloads a stalled stream with backoff; if an HLS
   stream stalls (~6 – 9 s) or errors twice, it falls back automatically to multicast for 30 min (cleared on manual
-  reload or if multicast fails to start). `App.startLog` records the timing of every start.
+  reload or if multicast fails to start). On multicast-only channels, if `/stats` still shows 0 received UDP packets
+  after 6 s, the app shows an IGMP router hint under the spinner. `App.startLog` records the timing of every start.
 - **Audio** (`player.js`, `tracks.js`): another track means a reload through the relay with only that track
   (`/hls?track=<n>` or `?audio=<pid>`). After two failed starts the player falls back to the default track. Labels
   come from the relay's `/info`, matched to the player's tracks and cached for 30 min.

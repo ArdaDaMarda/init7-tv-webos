@@ -54,7 +54,9 @@ Not implemented and not testable without a replay subscription; noted here from 
 
 ## Streams
 
-- HLS: `#EXT-X-VERSION:6` with 6 s TS segments from `*.cache.tv.init7.net`
+- HLS: `#EXT-X-VERSION:6` with 6 s TS segments from `*.cache.tv.init7.net`. Playlists have no `#EXT-X-STREAM-INF` /
+  `CODECS=` tags; segments support `HTTP 206` byte-range requests with PAT and PMT at byte 0 (used by `/info`'s 64 KB
+  fallback when multicast is unreachable).
 - Multicast: raw MPEG-TS over UDP, `233.50.230.0/24`, port 5000
 - Codecs are broadcast originals (see [decisions](DECISIONS.md#codecs))
 - HLS is a remux with renumbered PIDs (audio from 257) and without the audio purpose (`0x7f`) or AC-3 channel (`0x6a`)

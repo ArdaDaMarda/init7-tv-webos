@@ -124,7 +124,13 @@ recovery:
   loads on older TVs.
 - **Fast zapping:** while presses come within 400 ms only the banner follows; the stream starts 250 ms after the last.
 - **The app stays open for days** (TVs suspend apps). Guide blocks are reloaded after 3 h, the lineup every 6 h, and
-  every API request gives up after 15 s.
+  every API request gives up after 15 s (with two retries on both JSON and M3U text fetches). Transient lineup refresh
+  failures preserve cached SRG Full HD streams and the 242-channel M3U lineup rather than downgrading to 720p or the
+  102-channel API fallback.
+- **Multicast "no packets" hint:** on setups without IGMP Proxy (e.g. Wi-Fi or unconfigured routers), multicast joins
+  succeed silently with 0 packets. After 6 s on a multicast-only channel, if `/stats` reports `packets === 0` (or an
+  `addMembership` error), the app pins *"No multicast stream received — check router IGMP settings"* under the spinner
+  until playback starts or the channel changes.
 - **Live resolution and HEVC badges:** the banner's `4K` / `FHD` / `HD` / `SD` badge comes from the decoded
   `<video>.videoHeight` (not Init7's SRG-FHD list, since other channels like ZDF and 3+ are also 1080), and `HEVC`
   comes from the PMT's video `stream_type` (`/info`, falling back to a 64 KB HTTP `Range` read on the newest HLS
