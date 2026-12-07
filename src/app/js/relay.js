@@ -51,5 +51,7 @@ export const relay = {
   // An HLS channel with only audio track `track` (index in the stream), fetched and filtered by the relay.
   hlsUrl: (playlist, track) =>
     'http://127.0.0.1:' + port + '/hls?track=' + track + '&url=' + encodeURIComponent(playlist),
-  infoUrl: (group) => 'http://127.0.0.1:' + port + '/info/' + group,
+  infoUrl: (group, hlsUrl) =>
+    'http://127.0.0.1:' + port + '/info/' + group + (hlsUrl ? '?hls=' + encodeURIComponent(hlsUrl) : ''),
+  statsUrl: () => 'http://127.0.0.1:' + port + '/stats',
 };

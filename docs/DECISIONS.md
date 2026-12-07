@@ -127,7 +127,8 @@ recovery:
   every API request gives up after 15 s.
 - **Live resolution and HEVC badges:** the banner's `4K` / `FHD` / `HD` / `SD` badge comes from the decoded
   `<video>.videoHeight` (not Init7's SRG-FHD list, since other channels like ZDF and 3+ are also 1080), and `HEVC`
-  comes from the multicast PMT's video `stream_type` (`/info`). Full resolution and codec appear in `Stream info`.
+  comes from the PMT's video `stream_type` (`/info`, falling back to a 64 KB HTTP `Range` read on the newest HLS
+  segment when multicast is unreachable, with remuxed PIDs stripped). Full resolution and codec appear in `Stream info`.
 - **No Settings menu or cross-channel audio memory:** filter tabs (`All / ★ / DE / FR / IT / EN / World`) already cover
   language grouping without reordering channel numbers, and always starting on each channel's default audio track
   (skipping only a track-0 audio description track like UK `NAR`) preserves ~0.6 s live-edge starts.

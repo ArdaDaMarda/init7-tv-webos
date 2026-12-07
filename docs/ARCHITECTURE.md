@@ -49,7 +49,7 @@ alive. Pure helpers (PMT parsing, CRC-32, audio filter, stream buffer) are in `r
 | `/udp/<group>:<port>` | The multicast stream, starting with a burst of the last 6 s |
 | `/udp/<group>:<port>?audio=<pid>` | The same with only this audio track (PMT rewritten) |
 | `/hls?track=<n>&url=<playlist>` | An HLS channel as one endless MPEG-TS stream with only track n |
-| `/info/<group>:<port>` | The video codec and audio tracks from the multicast PMT, as JSON |
+| `/info/<group>:<port>[?hls=<url>]` | The video codec and audio tracks from the multicast PMT (falling back to a 64 KB HLS `Range` probe if multicast is unreachable), as JSON |
 | `/stats` | Counters, joined channels and the last 30 requests |
 
 ## Build

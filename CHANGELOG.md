@@ -3,6 +3,24 @@
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Multicast "no packets" hint: when a multicast-only channel receives 0 UDP packets after 6 s, the app shows
+  *"No multicast stream received — check router IGMP settings"* under the spinner instead of spinning silently.
+- HLS `Range` fallback for `/info`: if multicast is unreachable (e.g. Wi-Fi or router without IGMP Proxy), the relay
+  reads the PAT/PMT from the first 64 KB of the newest HLS segment (`HTTP 206`) so `HEVC` and audio codecs still appear
+  (cached 5 min so full multicast labels take over once IGMP works).
+
+### Fixed
+
+- Transient network blips (such as a router applying settings) no longer downgrade SRG Full HD channels to 720p or
+  overwrite the 242-channel M3U lineup with the 102-channel API fallback: `getText()` now retries twice like `getJson()`,
+  and missing FHD lists preserve previously cached FHD streams.
+- Long reconnect/status messages under the spinner now wrap neatly inside the 576 px picture-in-picture window when
+  the programme guide is open.
+
 ## [1.4.0] - 2026-12-06
 
 ### Added

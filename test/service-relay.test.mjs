@@ -10,6 +10,7 @@ import { after, before, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const Module = require('module');
+const https = require('https');
 const { crc32 } = require('../src/service/relay-core.js');
 
 const handlers = {};
@@ -205,10 +206,100 @@ test('/udp flushes a >256 KB buffered burst in batches intact and cleans up on c
   assert.equal(sockets.length, sockCountBeforeInfo);
   assert.equal(info.audio.length, 2);
 
+  // /stats includes per-feed UDP packet count.
+  const statsJson = await new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: '/stats', agent: false }, (res) => {
+        let body = '';
+        res.on('data', (d) => (body += d));
+        res.on('end', () => resolve(JSON.parse(body)));
+      })
+      .on('error', reject);
+  });
+  const feedStat = statsJson.feeds.find((f) => f.channel === '233.50.230.60:5000');
+  assert.equal(feedStat.packets, repeats);
+
   first.destroy();
   second.destroy();
   await until(async () => {
     const st = await new Promise((respond) => handlers.stats.start({ respond }));
     return st.clients === 0;
   }, 'clients count returns to 0');
+});
+
+test('/info falls back to an HLS Range probe when multicast fails and strips remuxed PIDs', async () => {
+  const hevcPmt = psi(
+    PMT_PID,
+    0x02,
+    Buffer.concat([
+      Buffer.from([0, 1, 0xc1, 0, 0, 0xe1, 0x10, 0xf0, 0]),
+      es(0x24, 256),
+      es(0x81, 257, 'deu'),
+      es(0x81, 258, 'eng'),
+    ]),
+  );
+  const segBuf = Buffer.concat([pat, hevcPmt, dataPacket(256, 0xaa)]);
+  const origGet = https.get;
+  let sawRange = null;
+  https.get = (options, cb) => {
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    setImmediate(() => {
+      const res = new EventEmitter();
+      res.headers = {};
+      res.resume = () => {};
+      if (options.path.endsWith('.ts')) {
+        sawRange = options.headers && options.headers.Range;
+        res.statusCode = 206;
+        cb(res);
+        // Emit unaligned chunks (100 B + rest) to exercise TS packet re-alignment.
+        res.emit('data', segBuf.subarray(0, 100));
+        res.emit('data', segBuf.subarray(100));
+        res.emit('end');
+      } else {
+        res.statusCode = 200;
+        cb(res);
+        res.emit('data', Buffer.from('#EXTM3U\n#EXTINF:6.0,\nhttps://srf1.cache.tv.init7.net/seg1.ts\n'));
+        res.emit('end');
+      }
+    });
+    return req;
+  };
+  try {
+    const beforeCount = sockets.length;
+    const hlsUrl = 'https://vtvapi03.sys.init7.net/api/live/?channel=srf1';
+    const resPromise = new Promise((resolve, reject) => {
+      http
+        .get(
+          {
+            host: '127.0.0.1',
+            port,
+            path: '/info/233.50.230.1:5000?hls=' + encodeURIComponent(hlsUrl),
+            agent: false,
+          },
+          (res) => {
+            let body = '';
+            res.on('data', (d) => (body += d));
+            res.on('end', () => resolve(JSON.parse(body)));
+          },
+        )
+        .on('error', reject);
+    });
+    await until(() => sockets.length > beforeCount, 'info UDP socket');
+    const sock = sockets[sockets.length - 1];
+    sock.emit('error', new Error('no multicast route'));
+    const json = await resPromise;
+    assert.equal(sawRange, 'bytes=0-65535');
+    assert.equal(json.source, 'hls');
+    assert.deepEqual(json.video, { pid: 256, codec: 'HEVC' });
+    assert.deepEqual(
+      json.audio.map((a) => [a.pid, a.codec, a.lang]),
+      [
+        [null, 'AC-3', 'deu'],
+        [null, 'AC-3', 'eng'],
+      ],
+    );
+  } finally {
+    https.get = origGet;
+  }
 });

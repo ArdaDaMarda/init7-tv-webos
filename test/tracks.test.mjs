@@ -382,6 +382,23 @@ test('fetchTrackInfo negatively caches null /info responses to avoid repeated UD
     t.mock.timers.tick(2 * 60000 + 1);
     assert.equal(await fetchTrackInfo('233.50.230.250:5000'), null);
     assert.equal(calls, 2, 'retries after FAIL_TTL expires');
+
+    // HLS-sourced /info passes ?hls=... and expires after 5 min (shorter than 30 min multicast TTL).
+    let lastUrl = '';
+    globalThis.fetch = async (url) => {
+      calls++;
+      lastUrl = url;
+      return { json: async () => ({ video: { pid: 256, codec: 'HEVC' }, audio: [], source: 'hls' }) };
+    };
+    const hlsInfo = await fetchPmtInfo('233.50.230.251:5000', 'https://api.tv.init7.net/live?c=1');
+    assert.equal(hlsInfo.video.codec, 'HEVC');
+    assert.match(lastUrl, /\?hls=https%3A%2F%2Fapi\.tv\.init7\.net/);
+    const callsAfterFirst = calls;
+    await fetchPmtInfo('233.50.230.251:5000', 'https://api.tv.init7.net/live?c=1');
+    assert.equal(calls, callsAfterFirst, 'cached within 5 min HLS_INFO_TTL');
+    t.mock.timers.tick(5 * 60000 + 1);
+    await fetchPmtInfo('233.50.230.251:5000', 'https://api.tv.init7.net/live?c=1');
+    assert.equal(calls, callsAfterFirst + 1, 're-queries multicast after 5 min HLS_INFO_TTL');
   } finally {
     globalThis.window = prevWindow;
     globalThis.PalmServiceBridge = prevBridge;

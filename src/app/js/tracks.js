@@ -4,25 +4,30 @@ import { relay } from './relay.js';
 import { isSpecialLanguage, langName } from './util.js';
 
 const TTL = 30 * 60000;
-const FAIL_TTL = 2 * 60000; // avoid repeated 4 s UDP timeouts when multicast is unreachable
-const cache = new Map(); // channel id -> { info: { audio, video } | null, time }
+const HLS_INFO_TTL = 5 * 60000; // shorter TTL for HLS-only fallback so multicast labels appear once IGMP works
+const FAIL_TTL = 2 * 60000; // avoid repeated timeouts when neither multicast nor HLS /info answers
+const cache = new Map(); // channel id -> { info: { audio, video, source } | null, time }
+const ttlOf = (hit) => (!hit.info ? FAIL_TTL : hit.info.source === 'hls' ? HLS_INFO_TTL : TTL);
 
-// Video and audio stream descriptions for a channel from the relay's multicast PMT (/info/<group>),
-// or null (no relay, timeout, no PMT).
-export async function fetchPmtInfo(channelId) {
+// Video and audio stream descriptions for a channel from the relay's PMT lookup (/info/<group>),
+// falling back to an HLS Range probe when multicast is unreachable. Returns null on failure.
+export async function fetchPmtInfo(channelId, hlsUrl) {
   const hit = cache.get(channelId);
-  if (hit && Date.now() - hit.time < (hit.info ? TTL : FAIL_TTL)) return hit.info;
+  if (hit && Date.now() - hit.time < ttlOf(hit)) return hit.info;
   await relay.ready();
-  const r = await fetch(relay.infoUrl(channelId));
+  const r = await fetch(relay.infoUrl(channelId, hlsUrl));
   const data = await r.json();
-  const info = data && (data.audio || data.video) ? { audio: data.audio || null, video: data.video || null } : null;
+  const info =
+    data && (data.audio || data.video)
+      ? { audio: data.audio || null, video: data.video || null, source: data.source || 'mc' }
+      : null;
   cache.set(channelId, { info, time: Date.now() });
   return info;
 }
 
 export const cachedPmtInfo = (channelId) => {
   const hit = cache.get(channelId);
-  return hit && hit.info && Date.now() - hit.time < TTL ? hit.info : null;
+  return hit && hit.info && Date.now() - hit.time < ttlOf(hit) ? hit.info : null;
 };
 
 // Audio track info for a channel from the relay, or null.

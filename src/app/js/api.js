@@ -18,18 +18,21 @@ async function request(url, options, read) {
   }
 }
 
-const getText = (url) => request(url, {}, (r) => r.text());
-
-async function getJson(url, retries = 2) {
+async function withRetries(fn, retries = 2) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await request(url, { headers: { Accept: 'application/json' } }, (r) => r.json());
+      return await fn();
     } catch (e) {
       if (attempt >= retries) throw e;
       await new Promise((res) => setTimeout(res, 1000 * (attempt + 1)));
     }
   }
 }
+
+const getText = (url, retries = 2) => withRetries(() => request(url, {}, (r) => r.text()), retries);
+
+const getJson = (url, retries = 2) =>
+  withRetries(() => request(url, { headers: { Accept: 'application/json' } }, (r) => r.json()), retries);
 
 // Django REST pagination: the first page reports the total count, the rest is fetched in parallel.
 async function getAll(path, params, pageSize) {

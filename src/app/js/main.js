@@ -70,6 +70,10 @@ player.onState = (s, detail) => {
         ? 'HLS stream stalled — switching to multicast…'
         : 'HLS stream failed — switching to multicast…';
     reconnectEl.classList.remove('hidden');
+  } else if (s === 'no-multicast' || (s === 'retry' && detail && detail.noMulticast)) {
+    spinnerEl.classList.remove('hidden');
+    reconnectEl.textContent = 'No multicast stream received — check router IGMP settings';
+    reconnectEl.classList.remove('hidden');
   } else {
     spinnerTimer = setTimeout(() => spinnerEl.classList.remove('hidden'), 1200);
     if (s === 'retry' && detail && detail.retries >= 2) {
@@ -374,7 +378,9 @@ async function loadChannels() {
     }),
     api.fhd(),
   ]);
-  const list = buildLineup(m3u, apiChannels, fhd);
+  const prev = channels.all();
+  if (!m3u && prev.length > apiChannels.length) throw new Error('M3U unavailable; keeping cached lineup');
+  const list = buildLineup(m3u, apiChannels, fhd, prev);
   if (!list.length) throw new Error('empty channel list');
   channels.set(list);
   settings.set('lineup', list);

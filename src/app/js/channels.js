@@ -34,28 +34,48 @@ function parseM3u(text) {
 }
 
 // Init7's Full HD lists ({ mc, hls }) replace the stream of the matching channel (same `tvg-name`,
-// e.g. "SRF1.ch"); name, number and id stay the same.
-function applyFhd(list, fhd, tvgNames) {
+// e.g. "SRF1.ch"); name, number and id stay the same. When either list fails to load (0 entries),
+// previously cached FHD streams are preserved instead of downgrading channels to 720p.
+function applyFhd(list, fhd, tvgNames, prevById) {
   const byName = new Map();
   const entry = (name) => byName.get(name) || byName.set(name, {}).get(name);
+  let hasMc = false;
+  let hasHls = false;
   parseM3u(fhd.mc).forEach((e) => {
-    if (/^(udp|rtp):/.test(e.url) && e.attr('tvg-name')) entry(e.attr('tvg-name')).mc = idFromSrc(e.url);
+    if (/^(udp|rtp):/.test(e.url) && e.attr('tvg-name')) {
+      entry(e.attr('tvg-name')).mc = idFromSrc(e.url);
+      hasMc = true;
+    }
   });
   parseM3u(fhd.hls).forEach((e) => {
-    if (/^https:/.test(e.url) && e.attr('tvg-name')) entry(e.attr('tvg-name')).hls = e.url;
+    if (/^https:/.test(e.url) && e.attr('tvg-name')) {
+      entry(e.attr('tvg-name')).hls = e.url;
+      hasHls = true;
+    }
   });
   list.forEach((c) => {
     const f = byName.get(tvgNames.get(c.id));
-    if (!f) return;
-    if (f.mc) c.stream = f.mc;
-    if (f.hls) c.hls = f.hls;
-    if (f.mc || f.hls) c.fhd = true;
+    if (f) {
+      if (f.mc) c.stream = f.mc;
+      if (f.hls) c.hls = f.hls;
+      if (f.mc || f.hls) c.fhd = true;
+    }
+    const prev = prevById && prevById.get(c.id);
+    if (!prev) return;
+    if (!hasMc && prev.stream) {
+      c.stream = prev.stream;
+      c.fhd = true;
+    }
+    if (!hasHls && prev.fhd && prev.hls) {
+      c.hls = prev.hls;
+      c.fhd = true;
+    }
   });
 }
 
 // Full lineup from Init7's multicast M3U; HLS URLs from the API where Init7 offers them
 // (the other channels are multicast only and play through the on-TV relay).
-export function buildLineup(m3u, apiChannels, fhd = {}) {
+export function buildLineup(m3u, apiChannels, fhd = {}, prevList = []) {
   const api = apiChannels
     .filter((c) => c.visible !== false && c.has_hls !== false && c.hls_src)
     .sort((a, b) => a.langordernum - b.langordernum || a.ordernum - b.ordernum)
@@ -74,7 +94,7 @@ export function buildLineup(m3u, apiChannels, fhd = {}) {
   api.forEach((c) => {
     if (!list.some((x) => x.id === c.id)) list.push(c);
   });
-  applyFhd(list, fhd, tvgNames);
+  applyFhd(list, fhd, tvgNames, prevList.length ? new Map(prevList.map((c) => [c.id, c])) : null);
   list.forEach((c, i) => (c.num = i + 1));
   return list;
 }

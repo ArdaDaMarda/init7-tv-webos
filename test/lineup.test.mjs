@@ -105,12 +105,20 @@ test('Full HD lists replace the stream of the matching channel, keeping its id, 
   assert.equal(streamId(list[1]), '233.50.230.26:5000');
 });
 
-test('a missing Full HD list leaves the channels as they are', () => {
+test('a missing Full HD list leaves the channels as they are, and preserves cached FHD when prevList is given', () => {
   const list = buildLineup(M3U, [api('udp://@233.50.230.80:5000')], { mc: '', hls: FHD.hls });
   assert.equal(list[0].hls, 'https://fhd/api/live/?channel=srf1');
   assert.equal(list[0].fhd, true);
   assert.equal(streamId(list[0]), '233.50.230.80:5000');
   assert.deepEqual(buildLineup(M3U, []), buildLineup(M3U, [], {}));
+
+  // Previously cached FHD stream + HLS survive a transient FHD-list fetch failure.
+  const prev = buildLineup(M3U, [api('udp://@233.50.230.80:5000')], FHD);
+  const refreshed = buildLineup(M3U, [api('udp://@233.50.230.80:5000')], { mc: '', hls: '' }, prev);
+  assert.equal(refreshed[0].stream, '233.50.230.1:5000');
+  assert.equal(refreshed[0].hls, 'https://fhd/api/live/?channel=srf1');
+  assert.equal(refreshed[0].fhd, true);
+  assert.equal(refreshed[1].fhd, undefined);
 });
 
 test('filterChannels filters by favourites, language groups, and world', () => {

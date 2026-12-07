@@ -2,7 +2,7 @@
 
 ## Status
 
-Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
+Tested on an LG G5 (webOS 25, Developer Mode and rooted) and an LG G6 (OLED65G67LW, webOS 26).
 
 | Area | State |
 |---|---|
@@ -53,8 +53,8 @@ Tested on an LG G5 (webOS 25), in Developer Mode and rooted.
       healthy.
 - [ ] **Subtitles:** check whether webOS exposes DVB subtitles or teletext natively (`video.textTracks` / `selectTrack`)
       before considering relay decoding.
-- [ ] **Multicast "no packets" hint:** if a multicast channel receives 0 UDP packets after ~6 s, explain that router
-      IGMP settings or wired Ethernet may be needed instead of retrying silently.
+- [x] **Multicast "no packets" hint:** when a multicast-only channel receives 0 UDP packets after 6 s, the app shows
+      *"No multicast stream received — check router IGMP settings"* under the spinner.
 - [ ] **Replay,** for accounts with a replay entitlement ([API notes](API.md#replay)); needs a tester with Replay.
 
 ### Maintenance & distribution

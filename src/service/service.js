@@ -38,6 +38,7 @@ const HLS_MAX_BACKLOG = 64 * 1024 * 1024;
 const HLS_SEGMENT_TTL = 3000;
 const HLS_PLAYLIST_TTL = 500;
 const HLS_CACHE_MAX_BYTES = 64 * 1024 * 1024;
+const HLS_INFO_BYTES = 64 * 1024; // PAT + PMT sit at the start of every Init7 HLS segment
 const hlsAgent = new https.Agent({ keepAlive: true });
 const hlsCache = new Map(); // URL -> { waiters } while loading, then { body, finalUrl, bytes, timer } until TTL
 let hlsCacheBytes = 0;
@@ -101,10 +102,19 @@ function openFeed(group, port) {
   }
   for (const other of feeds.values()) if (!other.clients.size) closeFeed(other);
   const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-  feed = { key, group, sock, buffer: createStreamBuffer(BUFFER_MS, BUFFER_BYTES), clients: new Set(), idle: null };
+  feed = {
+    key,
+    group,
+    sock,
+    packets: 0,
+    buffer: createStreamBuffer(BUFFER_MS, BUFFER_BYTES),
+    clients: new Set(),
+    idle: null,
+  };
   feeds.set(key, feed);
   sock.on('message', (buf) => {
     stats.packets++;
+    feed.packets++;
     stats.bytes += buf.length;
     const data = payload(buf);
     feed.buffer.push(data, Date.now());
@@ -155,6 +165,7 @@ function handle(req, res) {
       channel: f.key,
       clients: f.clients.size,
       idle: !!f.idle,
+      packets: f.packets,
       bufferedMs: f.buffer.ms(),
       bufferedBytes: f.buffer.bytes(),
     }));
@@ -166,7 +177,7 @@ function handle(req, res) {
   res.on('finish', () => logEnd(rec, 'finished'));
   const infoTarget = parseUdpPath(req.url, 'info');
   if (infoTarget) {
-    describe(infoTarget, res);
+    describe(infoTarget, req.url, res);
     return;
   }
   const hlsTarget = core.parseHlsPath(req.url);
@@ -432,11 +443,110 @@ function serveHls(target, req, res, rec) {
   poll();
 }
 
-// GET /info/<group>:<port>: joins the group briefly and returns its video and audio streams as
-// described in the PMT ({ video: { pid, codec }, audio: [{ pid, codec, lang, purpose, channels }] }).
-// The multicast streams keep the broadcasters' descriptors (audio description, clean audio, ...),
-// which Init7's HLS remux drops.
-function describe({ group, port }, res) {
+// Reads the PAT/PMT from the first HLS_INFO_BYTES of an Init7 HLS segment via HTTP Range,
+// stopping as soon as the PMT is parsed (even if a server ignores Range and answers 200).
+function probeHlsSegment(segUrl, cb, redirects) {
+  let done = false;
+  const finish = (err, info) => {
+    if (done) return;
+    done = true;
+    cb(err, info || null);
+  };
+  if (!core.allowedHlsUrl(segUrl)) return finish(new Error('host not allowed'));
+  let parsed;
+  try {
+    parsed = new URL(segUrl);
+  } catch (e) {
+    return finish(e);
+  }
+  const opts = {
+    hostname: parsed.hostname,
+    port: parsed.port || undefined,
+    path: parsed.pathname + parsed.search,
+    headers: { Range: 'bytes=0-' + (HLS_INFO_BYTES - 1) },
+    agent: hlsAgent,
+    timeout: HLS_TIMEOUT_MS,
+  };
+  const req = https.get(opts, (r) => {
+    const left = redirects === undefined ? 3 : redirects;
+    if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && left > 0) {
+      r.resume();
+      done = true;
+      let nextUrl;
+      try {
+        nextUrl = new URL(r.headers.location, segUrl).href;
+      } catch (e) {
+        return finish(e);
+      }
+      probeHlsSegment(nextUrl, cb, left - 1);
+      return;
+    }
+    if (r.statusCode !== 200 && r.statusCode !== 206) {
+      r.resume();
+      finish(new Error('HTTP ' + r.statusCode));
+      return;
+    }
+    const scan = createPmtInfoScanner();
+    let rem = Buffer.alloc(0);
+    let size = 0;
+    r.on('data', (d) => {
+      if (done) return;
+      size += d.length;
+      const buf = rem.length ? Buffer.concat([rem, d]) : d;
+      const aligned = buf.length - (buf.length % 188);
+      if (aligned > 0) {
+        const info = scan(buf.subarray(0, aligned));
+        if (info) {
+          finish(null, info);
+          req.destroy();
+          return;
+        }
+      }
+      rem = aligned < buf.length ? Buffer.from(buf.subarray(aligned)) : Buffer.alloc(0);
+      if (size >= HLS_INFO_BYTES) {
+        finish(new Error('no PMT found'));
+        req.destroy();
+      }
+    });
+    r.on('end', () => finish(new Error('no PMT found')));
+    r.on('error', (e) => finish(e));
+  });
+  req.on('timeout', () => req.destroy(new Error('timeout')));
+  req.on('error', (e) => finish(e));
+}
+
+function describeFromHls(hlsUrl, cb) {
+  fetchShared(hlsUrl, 1024 * 1024, HLS_PLAYLIST_TTL, (err, body, finalUrl) => {
+    if (err) return cb(err, null);
+    const urls = core.parsePlaylist(body.toString('utf8'), finalUrl);
+    if (!urls.length) return cb(new Error('empty playlist'), null);
+    probeHlsSegment(urls[urls.length - 1], (segErr, info) => {
+      if (segErr || !info) return cb(segErr || new Error('no PMT found'), null);
+      // HLS remuxes PIDs (from 257), so never expose them as multicast PIDs.
+      const audio = info.audio ? info.audio.map((a) => Object.assign({}, a, { pid: null })) : null;
+      cb(null, { video: info.video, audio, source: 'hls' });
+    });
+  });
+}
+
+// GET /info/<group>:<port>[?hls=<playlist>]: joins the multicast group briefly and returns its video
+// and audio streams as described in the PMT ({ video: { pid, codec }, audio: [...] }). The multicast
+// streams keep broadcasters' descriptors (audio description, clean audio, 5.1), which Init7's HLS
+// remux drops. When multicast is unreachable and `hls` is supplied, falls back to reading the PMT
+// from the first 64 KB of the newest HLS segment (codecs still available, remuxed PIDs stripped).
+function describe({ group, port }, reqUrl, res) {
+  let hlsUrl = null;
+  try {
+    const raw = new URL(reqUrl, 'http://127.0.0.1').searchParams.get('hls');
+    if (raw && core.allowedHlsUrl(raw)) hlsUrl = raw;
+  } catch (e) {
+    // ignore malformed query
+  }
+  const reply = (result) => {
+    if (!result || res.destroyed) return;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    res.end(JSON.stringify(result));
+  };
   // The running channel's buffer already holds PMTs (they repeat every ~100 ms), so scan it
   // incrementally without joining a second time or concatenating megabytes.
   const feed = feeds.get(group + ':' + port);
@@ -445,8 +555,7 @@ function describe({ group, port }, res) {
     for (const chunk of feed.buffer.chunks()) {
       const known = scan(chunk);
       if (known) {
-        res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
-        res.end(JSON.stringify(known));
+        reply(known);
         return;
       }
     }
@@ -455,7 +564,8 @@ function describe({ group, port }, res) {
   const scan = createPmtInfoScanner();
   let size = 0;
   let done = false;
-  const finish = (result) => {
+  let closed = false;
+  const finish = (result, allowHlsFallback) => {
     if (done) return;
     done = true;
     clearTimeout(timer);
@@ -465,24 +575,33 @@ function describe({ group, port }, res) {
       // socket may never have joined
     }
     sock.close();
-    if (!result || res.destroyed) return;
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
-    res.end(JSON.stringify(result));
+    if (closed || !result || res.destroyed) return;
+    if (allowHlsFallback && hlsUrl) {
+      describeFromHls(hlsUrl, (err, hlsInfo) => {
+        if (closed || res.destroyed) return;
+        reply(!err && hlsInfo ? hlsInfo : result);
+      });
+      return;
+    }
+    reply(result);
   };
-  const timer = setTimeout(() => finish({ audio: null, video: null, error: 'timeout' }), 4000);
-  res.on('close', () => finish(null));
+  const timer = setTimeout(() => finish({ audio: null, video: null, error: 'timeout' }, true), hlsUrl ? 2000 : 4000);
+  res.on('close', () => {
+    closed = true;
+    finish(null, false);
+  });
   sock.on('message', (buf) => {
     size += buf.length;
     const info = scan(payload(buf));
-    if (info) finish(info);
-    else if (size > 4e6) finish({ audio: null, video: null, error: 'no PMT found' });
+    if (info) finish(info, false);
+    else if (size > 4e6) finish({ audio: null, video: null, error: 'no PMT found' }, true);
   });
-  sock.on('error', (e) => finish({ audio: null, video: null, error: String(e) }));
+  sock.on('error', (e) => finish({ audio: null, video: null, error: String(e) }, true));
   sock.bind({ port, address: group, exclusive: false }, () => {
     try {
       sock.addMembership(group);
     } catch (e) {
-      finish({ audio: null, error: 'addMembership: ' + e });
+      finish({ audio: null, video: null, error: 'addMembership: ' + e }, true);
     }
   });
 }

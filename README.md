@@ -105,6 +105,7 @@ The pointer works as well: click rows, guide cells, or the picture.
 | TV | webOS | Status |
 |---|---|---|
 | LG OLED65G59LS (G5, 2025), firmware 43.21.77 | webOS 25 | ✅ Tested in Developer Mode and rooted ([details](docs/ROADMAP.md#status)) |
+| LG OLED65G67LW (G6, 2026), webOS26 / 11.2.0-3506 | webOS 26 | ✅ Tested (HLS, multicast & relay audio) |
 | Older models | webOS 5 – 24 | ❓ Untested. The code targets webOS 5 syntax, but codec and multicast support may differ |
 
 Please report your TV in a [compatibility issue](../../issues/new/choose).

@@ -414,3 +414,38 @@ test('stalled HLS falls back to multicast for 30 min, resets on manual reload, a
     Object.assign(listeners, savedListeners);
   }
 });
+
+test('multicast-only channel with 0 UDP packets after 6 s reports no-multicast and keeps it across retries', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { player } = await import('../src/app/js/player.js');
+  const states = [];
+  player.onState = (s, detail) => states.push({ s, detail });
+  infoResponse = (url) =>
+    url.endsWith('/stats')
+      ? { feeds: [{ channel: '233.50.230.17:5000', packets: 0 }], lastError: null }
+      : { audio: null };
+
+  const mcOnly = { id: '233.50.230.17:5000', hls: null };
+  player.play(mcOnly);
+  await settle();
+  assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.17:5000');
+
+  // After 6 s with 0 UDP packets, player emits 'no-multicast'.
+  t.mock.timers.tick(6000);
+  await settle();
+  await settle();
+  assert.equal(states[states.length - 1].s, 'no-multicast');
+
+  // Subsequent retry keeps noMulticast: true so the IGMP hint stays visible.
+  fire('error');
+  assert.equal(states[states.length - 1].s, 'retry');
+  assert.equal(states[states.length - 1].detail.noMulticast, true);
+
+  // Once playback starts, noMulticast clears cleanly.
+  t.mock.timers.tick(1000);
+  await settle();
+  fire('playing');
+  assert.equal(states[states.length - 1].s, 'playing');
+  fire('error');
+  assert.equal(states[states.length - 1].detail.noMulticast, false);
+});

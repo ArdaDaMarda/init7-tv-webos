@@ -873,8 +873,12 @@ body.guide-open #spinner {
 }
 body.guide-open #reconnect {
   left: auto;
-  right: 170px;
-  top: 262px;
+  right: 84px;
+  top: 256px;
+  max-width: 536px;
+  white-space: normal;
+  text-align: center;
+  font-size: 20px;
   transform: none;
   z-index: 24;
 }

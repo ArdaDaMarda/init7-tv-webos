@@ -34,12 +34,15 @@ let videoCodec = null; // video codec from the multicast PMT ('HEVC', 'H.264', '
 // its default track instead of retrying a stream that may never come (track gone, relay can't fetch).
 const FILTER_ATTEMPTS = 2;
 const HLS_FALLBACK_MS = 30 * 60000;
+const NO_PACKET_MS = 6000;
 const isMulticast = (addr) => /^(22[4-9]|23\d)\.(?:\d{1,3}\.){2}\d{1,3}:\d{1,5}$/.test(addr || '');
 const hlsFallback = new Map(); // channel id -> timestamp until which broken HLS is bypassed for multicast
 let filterFails = 0;
 let filterGaveUp = false; // until the channel changes or a track is chosen by hand
 let tryingFallback = false; // multicast fallback in progress, committed once playback actually moves
 let fallbackFailed = false; // multicast failed on this tune (e.g. Wi-Fi without IGMP): stay on HLS
+let noPacketTimer = 0;
+let noMulticast = false;
 let lastVia = null;
 let onState = () => {};
 let onTracks = () => {};
@@ -87,9 +90,28 @@ function useHlsFallback(ch) {
   return false;
 }
 
+function checkNoPackets(ch) {
+  noPacketTimer = 0;
+  if (channel !== ch || lastVia !== 'relay' || !relay.isReady()) return;
+  fetch(relay.statsUrl())
+    .then((r) => r.json())
+    .then((st) => {
+      if (channel !== ch || lastVia !== 'relay' || (starting && starting.playingMs !== null)) return;
+      const feeds = (st && st.feeds) || [];
+      const feed = feeds.find((f) => f.channel === streamId(ch));
+      if ((feed && feed.packets === 0) || (!feed && /^addMembership:/.test((st && st.lastError) || ''))) {
+        noMulticast = true;
+        onState('no-multicast');
+      }
+    })
+    .catch(() => {});
+}
+
 function attach(url, type) {
   clearTimeout(retryTimer);
   retryTimer = 0;
+  clearTimeout(noPacketTimer);
+  noPacketTimer = 0;
   lastTime = -1;
   stuckTicks = 0;
   audioApplied = false;
@@ -119,7 +141,13 @@ function attach(url, type) {
     video.appendChild(source);
   }
   video.load();
-  if (url) video.play().catch(() => {});
+  if (url) {
+    video.play().catch(() => {});
+    if (lastVia === 'relay' && window.PalmServiceBridge && channel) {
+      const ch = channel;
+      noPacketTimer = setTimeout(() => checkNoPackets(ch), NO_PACKET_MS);
+    }
+  }
 }
 
 // HLS where Init7 offers it (fastest start), otherwise multicast through the relay service.
@@ -165,6 +193,7 @@ function play(ch, kind) {
   }
   channel = ch;
   retries = 0;
+  noMulticast = false;
   logStart(kind || (tune ? 'tune' : 'reload'));
   onState('loading');
   load();
@@ -212,7 +241,7 @@ function scheduleRetry(reason) {
   // the player once stayed black with a spinner, HLS included, and retries that only swapped the source
   // didn't help. Going to the background, which empties the player, did.
   attach(null);
-  onState('retry', { retries, reason });
+  onState('retry', { retries, reason, noMulticast });
   retryTimer = setTimeout(() => {
     logStart('retry');
     load();
@@ -276,7 +305,7 @@ function reloadWithTrack(i) {
 // Fetches the PMT descriptions (video codec and audio tracks); if track `want` (> 0) is waiting
 // for them, switches to it.
 function loadTrackInfo(ch, want) {
-  fetchPmtInfo(streamId(ch)).then(
+  fetchPmtInfo(streamId(ch), ch.hls).then(
     (info) => {
       if (channel !== ch) return;
       let changed = false;
@@ -316,6 +345,9 @@ video.addEventListener('timeupdate', () => {
 video.addEventListener('loadedmetadata', () => onTracks());
 
 video.addEventListener('playing', () => {
+  clearTimeout(noPacketTimer);
+  noPacketTimer = 0;
+  noMulticast = false;
   if (starting && starting.playingMs === null) {
     starting.playingMs = Date.now() - starting.t0;
     runBase = video.currentTime;
