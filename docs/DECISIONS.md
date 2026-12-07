@@ -1,6 +1,6 @@
 # Decisions & findings
 
-Why the app is built the way it is. Everything here was measured on an LG G5 (webOS 25) unless noted.
+Why the app is built the way it is. Everything here was measured on an LG G5 (webOS 26) unless noted.
 
 ## The Init7 service
 

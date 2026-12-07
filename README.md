@@ -86,7 +86,7 @@ Homebrew Channel repository yet, so install the `.ipk` yourself; see
 
 This version is tailored to the **LG AI Magic Remote (MR25)** shipped with 2025 LG TVs (pictured). It has no colour
 or INFO buttons, so every function is reachable with the arrows, OK, CH, 123 and the wheel. The **GUIDE** button cannot
-be used: on webOS 25 the TV catches it and opens its own guide, so the app's guide is on **◀**.
+be used: on webOS 25/26 the TV catches it and opens its own guide, so the app's guide is on **◀**.
 
 | Button | Live TV | Channel list | Programme guide |
 |---|---|---|---|
@@ -104,9 +104,9 @@ The pointer works as well: click rows, guide cells, or the picture.
 
 | TV | webOS | Status |
 |---|---|---|
-| LG OLED65G59LS (G5, 2025), firmware 43.21.77 | webOS 25 | ✅ Tested in Developer Mode and rooted ([details](docs/ROADMAP.md#status)) |
-| LG OLED65G67LW (G6, 2026), webOS26 / 11.2.0-3506 | webOS 26 | ✅ Tested (HLS, multicast & relay audio) |
-| Older models | webOS 5 – 24 | ❓ Untested. The code targets webOS 5 syntax, but codec and multicast support may differ |
+| LG OLED65G59LS (G5, 2025), firmware 43.21.77 | webOS 26 | ✅ Tested in Developer Mode and rooted ([details](docs/ROADMAP.md#status)) |
+| LG OLED65G67LW (G6, 2026), firmware 43.21.79 | webOS 26 | ✅ Tested (HLS, multicast & relay audio) |
+| Older models | webOS 5 – 25 | ❓ Untested. The code targets webOS 5 syntax, but codec and multicast support may differ |
 
 Please report your TV in a [compatibility issue](../../issues/new/choose).
 

@@ -2,7 +2,7 @@
 
 ## Status
 
-Tested on an LG G5 (webOS 25, Developer Mode and rooted) and an LG G6 (OLED65G67LW, webOS 26).
+Tested on an LG G5 (OLED65G59LS, webOS 26, Developer Mode and rooted) and an LG G6 (OLED65G67LW, webOS 26).
 
 | Area | State |
 |---|---|
