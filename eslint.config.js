@@ -17,9 +17,9 @@ export default [
     },
   },
   {
-    // webOS JS service: CommonJS on the TV's Node.js runtime
+    // webOS JS service: CommonJS on the TV's Node 8+ runtime (no optional chaining, nullish coalescing, etc.)
     files: ['src/service/**/*.js'],
-    languageOptions: { sourceType: 'commonjs', globals: globals.node },
+    languageOptions: { ecmaVersion: 2017, sourceType: 'commonjs', globals: globals.node },
   },
   {
     files: ['scripts/**', 'test/**', 'tools/**/*.mjs', '*.js'],

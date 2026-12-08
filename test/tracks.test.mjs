@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { fetchPmtInfo, fetchTrackInfo, labelText, matchesPlayer, trackLabel } from '../src/app/js/tracks.js';
+import { fetchPmtInfo, labelText, matchesPlayer, trackLabel } from '../src/app/js/tracks.js';
 
 const require = createRequire(import.meta.url);
-const { createPmtScanner, parsePmt, parsePmtInfo, crc32, createAudioFilter } = require('../src/service/relay-core.js');
+const { createPmtScanner, parsePmt, crc32, createAudioFilter } = require('../src/service/relay-core.js');
 
 // --- tiny MPEG-TS builder ------------------------------------------------------------------
 
@@ -88,7 +88,7 @@ test('audio filter keeps one audio track and rewrites the PMT with a valid CRC',
   const out = filter(stream);
   assert.deepEqual(pidsOf(out), [0, 0x100, 272, 274, 302]); // other audio PIDs dropped
   assert.deepEqual(
-    parsePmt(out).map((s) => [s.pid, s.purpose]),
+    parsePmt(out).audio.map((s) => [s.pid, s.purpose]),
     [[274, 'description']],
   );
   // a CRC over a section including its CRC is 0 for CRC-32/MPEG-2
@@ -129,7 +129,7 @@ function multiPackets(pid, sec, startCc = 0) {
 
 test('audio filter passes the stream through if the PID is not an audio track', () => {
   const out = createAudioFilter(999)(dasErste);
-  assert.equal(parsePmt(out).length, 4);
+  assert.equal(parsePmt(out).audio.length, 4);
 });
 
 test('audio filter drops pre-PAT and pre-PMT packets so no unfiltered PMT or audio leaks', () => {
@@ -144,7 +144,7 @@ test('audio filter drops pre-PAT and pre-PMT packets so no unfiltered PMT or aud
   const out = filter(rest);
   assert.deepEqual(pidsOf(out), [0x100, 272, 274]);
   assert.deepEqual(
-    parsePmt(Buffer.concat([dasErste.subarray(0, 188), out])).map((s) => s.pid),
+    parsePmt(Buffer.concat([dasErste.subarray(0, 188), out])).audio.map((s) => s.pid),
     [274],
   );
 });
@@ -171,7 +171,7 @@ test('audio filter reassembles a PMT spanning two chunks and keeps continuity co
   assert.equal(out2[3] & 0x0f, 5); // first rewritten PMT keeps starting cc
   const full = Buffer.concat([out1, out2]);
   assert.deepEqual(
-    parsePmt(full).map((s) => [s.pid, s.lang]),
+    parsePmt(full).audio.map((s) => [s.pid, s.lang]),
     [[274, 'eng']],
   );
   // Second PMT (which originally jumped cc 5->7) gets contiguous cc=6.
@@ -204,7 +204,7 @@ test('audio filter splits a rewritten PMT larger than 183 bytes across multiple 
   assert.equal(pmtOut[0][3] & 0x0f, 15);
   assert.equal(pmtOut[1][3] & 0x0f, 0); // cc wraps 15 -> 0
   assert.deepEqual(
-    parsePmt(out).map((s) => s.pid),
+    parsePmt(out).audio.map((s) => s.pid),
     [274],
   );
   // Verify CRC-32 across the reassembled multi-packet PMT.
@@ -232,7 +232,7 @@ test('createPmtScanner finds a multi-packet PMT incrementally across datagrams',
   assert.equal(scan(packet(0, pat)), null);
   assert.equal(scan(pmt1), null);
   assert.deepEqual(
-    scan(pmt2).map((s) => [s.pid, s.lang]),
+    scan(pmt2).audio.map((s) => [s.pid, s.lang]),
     [
       [273, 'deu'],
       [274, 'eng'],
@@ -241,7 +241,7 @@ test('createPmtScanner finds a multi-packet PMT incrementally across datagrams',
 });
 
 test('parsePmt lists audio streams with purpose, codec and channels', () => {
-  assert.deepEqual(parsePmt(dasErste), [
+  assert.deepEqual(parsePmt(dasErste).audio, [
     { pid: 273, codec: 'MP2', lang: 'deu', purpose: null, channels: null },
     { pid: 274, codec: 'MP2', lang: 'deu', purpose: 'description', channels: null },
     { pid: 275, codec: 'MP2', lang: 'deu', purpose: 'clear', channels: null },
@@ -249,22 +249,22 @@ test('parsePmt lists audio streams with purpose, codec and channels', () => {
   ]);
 });
 
-test('parsePmtInfo extracts video codec (H.264, HEVC, MPEG-2) alongside audio tracks', () => {
-  assert.deepEqual(parsePmtInfo(dasErste).video, { pid: 272, codec: 'H.264' });
+test('parsePmt extracts video codec (H.264, HEVC, MPEG-2) alongside audio tracks', () => {
+  assert.deepEqual(parsePmt(dasErste).video, { pid: 272, codec: 'H.264' });
   const hevcSample = Buffer.concat([
     packet(0, pat),
     packet(0x100, pmt([es(0x24, 501, []), es(0x06, 503, [ac3(0x04), iso639('deu')])])),
   ]);
-  assert.deepEqual(parsePmtInfo(hevcSample).video, { pid: 501, codec: 'HEVC' });
+  assert.deepEqual(parsePmt(hevcSample).video, { pid: 501, codec: 'HEVC' });
   const mpeg2Sample = Buffer.concat([
     packet(0, pat),
     packet(0x100, pmt([es(0x02, 255, []), es(0x03, 256, [iso639('deu')])])),
   ]);
-  assert.deepEqual(parsePmtInfo(mpeg2Sample).video, { pid: 255, codec: 'MPEG-2' });
+  assert.deepEqual(parsePmt(mpeg2Sample).video, { pid: 255, codec: 'MPEG-2' });
 });
 
 test('trackLabel combines language, purpose and codec; unknown codes stay visible', () => {
-  const [main, ad, clear, dolby] = parsePmt(dasErste);
+  const [main, ad, clear, dolby] = parsePmt(dasErste).audio;
   assert.deepEqual(trackLabel('de', main), { name: 'Deutsch', purpose: '', codec: 'MP2' });
   assert.equal(labelText(trackLabel('de', ad)), 'Deutsch · Audio description');
   assert.equal(labelText(trackLabel('de', clear)), 'Deutsch · Clean audio');
@@ -273,7 +273,7 @@ test('trackLabel combines language, purpose and codec; unknown codes stay visibl
 });
 
 test('descriptions are only used when they line up with the player tracks', () => {
-  const info = parsePmt(dasErste);
+  const info = parsePmt(dasErste).audio;
   assert.ok(matchesPlayer(info, ['de', 'de', 'de', 'de']));
   assert.ok(matchesPlayer(info, ['deu', 'deu', 'deu', 'deu']));
   assert.ok(!matchesPlayer(info, ['de', 'de', 'de'])); // different count
@@ -311,7 +311,7 @@ test('0x7f supplementary language wins over 0x0a regardless of descriptor order,
     ),
   ]);
   assert.deepEqual(
-    parsePmt(ardLike).map((s) => [s.pid, s.lang, s.purpose]),
+    parsePmt(ardLike).audio.map((s) => [s.pid, s.lang, s.purpose]),
     [
       [274, 'deu', 'description'],
       [275, 'deu', 'clear'],
@@ -325,7 +325,7 @@ test('AC-3 placeholder component_type 0x00 is not misread as mono, and NAR infer
     packet(0, pat),
     packet(0x100, pmt([es(0x06, 987, [ac3(0x00), iso639('deu')]), es(0x03, 914, [iso639('NAR', 0)])])),
   ]);
-  const [pro7Ac3, bbcNar] = parsePmt(sample);
+  const [pro7Ac3, bbcNar] = parsePmt(sample).audio;
   assert.equal(pro7Ac3.codec, 'AC-3');
   assert.equal(pro7Ac3.channels, null);
   assert.equal(bbcNar.lang, 'NAR');
@@ -342,7 +342,7 @@ test('corrupted PAT or PMT (bad CRC-32) is rejected until a valid table arrives'
   assert.equal(scan(dasErste.subarray(0, 188)), null); // valid PAT
   assert.equal(scan(badPmt), null); // bad PMT rejected
   const ok = scan(dasErste.subarray(188, 376));
-  assert.equal(ok.length, 4);
+  assert.equal(ok.audio.length, 4);
 
   // createAudioFilter also drops a bad PMT without marking ready, then rewrites the next valid PMT.
   const filter = createAudioFilter(274);
@@ -359,7 +359,7 @@ test('sameLang does not false-match unrelated 3-letter codes sharing a 2-letter 
   assert.ok(matchesPlayer([{ lang: 'deu' }], ['de']));
 });
 
-test('fetchTrackInfo negatively caches null /info responses to avoid repeated UDP timeouts', async (t) => {
+test('fetchPmtInfo negatively caches null /info responses to avoid repeated UDP timeouts', async (t) => {
   t.mock.timers.enable({ apis: ['Date'] });
   const prevWindow = globalThis.window;
   const prevBridge = globalThis.PalmServiceBridge;
@@ -376,11 +376,11 @@ test('fetchTrackInfo negatively caches null /info responses to avoid repeated UD
       calls++;
       return { json: async () => ({ audio: null, error: 'timeout' }) };
     };
-    assert.equal(await fetchTrackInfo('233.50.230.250:5000'), null);
+    assert.equal(await fetchPmtInfo('233.50.230.250:5000'), null);
     assert.equal(await fetchPmtInfo('233.50.230.250:5000'), null);
     assert.equal(calls, 1, 'second call within FAIL_TTL uses cached null');
     t.mock.timers.tick(2 * 60000 + 1);
-    assert.equal(await fetchTrackInfo('233.50.230.250:5000'), null);
+    assert.equal(await fetchPmtInfo('233.50.230.250:5000'), null);
     assert.equal(calls, 2, 'retries after FAIL_TTL expires');
 
     // HLS-sourced /info passes ?hls=... and expires after 5 min (shorter than 30 min multicast TTL).

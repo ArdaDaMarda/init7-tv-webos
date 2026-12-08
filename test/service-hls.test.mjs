@@ -152,7 +152,7 @@ test('/hls joins the newest two segments with only the chosen track and follows 
     [2, 3],
   );
   assert.deepEqual(
-    parsePmt(a.body).map((t) => t.pid),
+    parsePmt(a.body).audio.map((t) => t.pid),
     [AUDIO[1]],
   );
   assert.deepEqual(b.body, a.body);

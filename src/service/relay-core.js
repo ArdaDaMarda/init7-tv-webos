@@ -117,8 +117,8 @@ function pmtPidFromPat(pat) {
 }
 
 // Incremental PAT/PMT scanner for a live MPEG-TS stream (one UDP datagram at a time).
-// Feed chunks to `scan(chunk)`; returns the validated PMT section Buffer once seen, else null.
-function createPmtSectionScanner() {
+// Feed chunks to `scan(chunk)`; returns `{ video, audio }` once a complete, valid PMT is seen, else null.
+function createPmtScanner() {
   let pmtPid = -1;
   let pmtBuf = null; // { sec, need } while assembling a multi-packet PMT
   return (chunk) => {
@@ -151,41 +151,21 @@ function createPmtSectionScanner() {
       if (pmtBuf.need >= 3 && pmtBuf.sec.length >= pmtBuf.need) {
         const section = pmtBuf.sec.subarray(0, pmtBuf.need);
         pmtBuf = null;
-        if (section[0] === 0x02 && section.length >= 16 && crc32(section) === 0) return section;
+        if (section[0] === 0x02 && section.length >= 16 && crc32(section) === 0) {
+          return { video: videoStream(section), audio: audioStreams(section) };
+        }
       }
     }
     return null;
   };
 }
 
-// Feed chunks to `scan(chunk)`; returns `audioStreams(pmt)` as soon as a complete PMT is seen, else null.
-function createPmtScanner() {
-  const scan = createPmtSectionScanner();
-  return (chunk) => {
-    const sec = scan(chunk);
-    return sec ? audioStreams(sec) : null;
-  };
-}
-
-// Feed chunks to `scan(chunk)`; returns `{ video, audio }` as soon as a complete PMT is seen, else null.
-function createPmtInfoScanner() {
-  const scan = createPmtSectionScanner();
-  return (chunk) => {
-    const sec = scan(chunk);
-    return sec ? { video: videoStream(sec), audio: audioStreams(sec) } : null;
-  };
-}
-
-// Describes the audio streams of an MPEG-TS sample from its PAT and PMT, in PMT order:
-// [{ pid, codec, lang, purpose, channels }]. Returns null until both tables have been seen.
+// Describes video and audio streams of an MPEG-TS sample from its PAT and PMT:
+// { video: { pid, codec } | null, audio: [{ pid, codec, lang, purpose, channels }] }.
+// Returns null until both tables have been seen.
 // purpose: 'description' | 'clear' | 'spoken-subtitles' | 'music-effects' | null
 function parsePmt(ts) {
   return createPmtScanner()(ts);
-}
-
-// Describes video and audio streams of an MPEG-TS sample: { video: { pid, codec } | null, audio: [...] }.
-function parsePmtInfo(ts) {
-  return createPmtInfoScanner()(ts);
 }
 
 function videoStream(pmt) {
@@ -422,9 +402,7 @@ module.exports = {
   parsePlaylist,
   newSegments,
   createPmtScanner,
-  createPmtInfoScanner,
   parsePmt,
-  parsePmtInfo,
   crc32,
   rewritePmt,
   createAudioFilter,

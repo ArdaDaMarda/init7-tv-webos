@@ -6,7 +6,7 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 const core = require('./relay-core');
-const { backlog, payload, parseUdpPath, createPmtInfoScanner, parsePmt, createAudioFilter, createStreamBuffer } = core;
+const { backlog, payload, parseUdpPath, createPmtScanner, parsePmt, createAudioFilter, createStreamBuffer } = core;
 const { name: SERVICE_ID } = require('./package.json'); // written by the build: <app id>.relay
 
 const PORT = 8077;
@@ -23,6 +23,7 @@ const BUFFER_BYTES = 24 * 1024 * 1024;
 // After its last connection closes, a channel stays joined this long, so a reconnect finds the buffer. Only
 // the current channel is kept: an idle channel is left as soon as another one starts.
 const IDLE_MS = 10000;
+const UDP_PMT_TIMEOUT_MS = 4000; // max wait for first PMT on a cold /udp?track=n join
 // HLS channels with a single audio track (/hls): the stream starts with the newest two segments (~12 s).
 // Init7 publishes segments unevenly, at times 10 s apart, and with one segment the player ran dry (TV test).
 const HLS_START_SEGMENTS = 2;
@@ -91,7 +92,7 @@ function logEnd(rec, end) {
 }
 
 // One multicast membership per channel, shared by all connections to it, with the channel's recent seconds
-// in `buffer`. Clients are { send(data), end(reason) }.
+// in `buffer` and its parsed PMT in `pmt`. Clients are { send(data), end(reason) }.
 function openFeed(group, port) {
   const key = group + ':' + port;
   let feed = feeds.get(key);
@@ -100,7 +101,7 @@ function openFeed(group, port) {
     feed.idle = null;
     return feed;
   }
-  for (const other of feeds.values()) if (!other.clients.size) closeFeed(other);
+  for (const other of feeds.values()) if (!other.clients.size && !other.pmtWaiters.length) closeFeed(other);
   const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
   feed = {
     key,
@@ -108,6 +109,9 @@ function openFeed(group, port) {
     sock,
     packets: 0,
     buffer: createStreamBuffer(BUFFER_MS, BUFFER_BYTES),
+    pmt: null,
+    pmtScanner: createPmtScanner(),
+    pmtWaiters: [],
     clients: new Set(),
     idle: null,
   };
@@ -119,6 +123,16 @@ function openFeed(group, port) {
     const data = payload(buf);
     feed.buffer.push(data, Date.now());
     for (const client of feed.clients) client.send(data);
+    if (!feed.pmt) {
+      const pmt = feed.pmtScanner(data);
+      if (pmt) {
+        feed.pmt = pmt;
+        feed.pmtScanner = null;
+        // One at a time: the waiters still queued keep the feed joined while an earlier one (e.g. /info,
+        // which adds no client) re-checks the feed's lifetime. No new waiters arrive once feed.pmt is set.
+        while (feed.pmtWaiters.length) feed.pmtWaiters.shift()(pmt);
+      }
+    }
   });
   sock.on('error', (e) => {
     stats.lastError = String(e);
@@ -146,16 +160,180 @@ function closeFeed(feed, reason) {
     // socket may never have joined
   }
   feed.sock.close();
+  const waiters = feed.pmtWaiters;
+  feed.pmtWaiters = [];
+  for (const w of waiters) w(null, reason || 'feed closed');
   for (const client of feed.clients) client.end(reason);
 }
 
 function leaveFeed(feed, client) {
-  feed.clients.delete(client);
-  if (feed.clients.size || feeds.get(feed.key) !== feed) return;
+  if (client) feed.clients.delete(client);
+  if (feed.clients.size || feed.pmtWaiters.length || feeds.get(feed.key) !== feed) return;
   // Another channel is already playing (a switch, whose new connection came first): leave this one now.
-  const switched = Array.from(feeds.values()).some((f) => f !== feed && f.clients.size);
-  if (switched) closeFeed(feed);
-  else feed.idle = setTimeout(() => closeFeed(feed), IDLE_MS);
+  const switched = Array.from(feeds.values()).some((f) => f !== feed && (f.clients.size || f.pmtWaiters.length));
+  if (switched) {
+    closeFeed(feed);
+    return;
+  }
+  clearTimeout(feed.idle);
+  feed.idle = setTimeout(() => closeFeed(feed), IDLE_MS);
+}
+
+// Waits up to `ms` for the feed's first PMT: cb(pmt), or cb(null, reason) on timeout or feed close.
+// A waiter keeps the feed joined (its idle timer is stopped until the wait ends). Returns cancel().
+function waitForPmt(feed, ms, cb) {
+  let waiting = true;
+  const finish = (pmt, reason) => {
+    if (!waiting) return;
+    waiting = false;
+    clearTimeout(timer);
+    const i = feed.pmtWaiters.indexOf(finish);
+    if (i >= 0) feed.pmtWaiters.splice(i, 1);
+    if (cb) cb(pmt, reason); // first, so a /udp client can attach before the feed's lifetime is re-checked
+    leaveFeed(feed, null);
+  };
+  clearTimeout(feed.idle);
+  feed.idle = null;
+  const timer = setTimeout(() => finish(null, 'PMT timeout'), ms);
+  feed.pmtWaiters.push(finish);
+  return () => {
+    cb = null;
+    finish();
+  };
+}
+
+// Shared HTTP MPEG-TS response writer for /udp and /hls: backlog cap, drop accounting,
+// connection logging, optional audio filter and idempotent teardown.
+function createClientWriter(res, rec, opts) {
+  let open = true;
+  let started = false;
+  let filter = opts.filter || null;
+  const close = (end) => {
+    logEnd(rec, end || 'client closed');
+    if (!open) return;
+    open = false;
+    stats.clients--;
+    if (opts.onClose) opts.onClose();
+  };
+  const start = () => {
+    if (started) return;
+    started = true;
+    res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-cache', Connection: 'close' });
+  };
+  stats.clients++;
+  res.on('close', () => close());
+  return {
+    isOpen: () => open,
+    setFilter(f) {
+      filter = f;
+    },
+    start,
+    write(chunk) {
+      if (!open) return false;
+      if (backlog(res) > opts.maxBacklog) {
+        stats.dropped++;
+        stats.lastError = 'client too slow, dropped ' + opts.label;
+        close('dropped');
+        res.destroy();
+        return false;
+      }
+      const data = filter ? filter(chunk) : chunk;
+      if (!data.length) return true;
+      start();
+      logData(rec, data.length);
+      res.write(data); // live stream: never pause the socket, a slow reader just buffers briefly
+      return true;
+    },
+    // Flushes the buffered multicast burst in modest batches to avoid a single 24 MB Buffer.concat
+    // (filtered chunk by chunk, as the filter expects whole datagrams).
+    writeBurst(chunks, ms) {
+      if (!open || !chunks.length) return;
+      start();
+      let burstBytes = 0;
+      let batch = [];
+      let batchBytes = 0;
+      const flushBatch = () => {
+        if (!batch.length) return;
+        res.write(batch.length === 1 ? batch[0] : Buffer.concat(batch, batchBytes));
+        batch = [];
+        batchBytes = 0;
+      };
+      for (const chunk of chunks) {
+        const data = filter ? filter(chunk) : chunk;
+        if (!data.length) continue;
+        burstBytes += data.length;
+        batch.push(data);
+        batchBytes += data.length;
+        if (batchBytes >= BURST_BATCH) flushBatch();
+      }
+      flushBatch();
+      rec.burstBytes = burstBytes;
+      rec.burstMs = ms;
+      if (burstBytes) logData(rec, burstBytes);
+    },
+    fail(status, errorText, end) {
+      stats.lastError = errorText;
+      if (!started) res.writeHead(status);
+      close(end || 'error');
+      res.end();
+    },
+    end(reason) {
+      close(reason);
+      res.end();
+    },
+    close,
+  };
+}
+
+// GET /udp/<group>:<port>[?track=<n>]: relays multicast as HTTP MPEG-TS, starting with a burst
+// of the channel's recent seconds. With track > 0, rewrites the PMT and keeps only that audio track.
+function serveUdp(target, track, res, rec) {
+  const { group, port } = target;
+  const feed = openFeed(group, port);
+  let client = null;
+  let cancelWait = null;
+  const writer = createClientWriter(res, rec, {
+    maxBacklog: MAX_BACKLOG,
+    label: group,
+    onClose() {
+      if (cancelWait) cancelWait();
+      leaveFeed(feed, client);
+    },
+  });
+  const attachFeed = (filter) => {
+    if (!writer.isOpen()) return;
+    writer.setFilter(filter);
+    writer.start();
+    writer.writeBurst(feed.buffer.chunks(), feed.buffer.ms());
+    client = {
+      send: (data) => writer.write(data),
+      end: (reason) => writer.end(reason),
+    };
+    feed.clients.add(client);
+    clearTimeout(feed.idle); // an idle close armed while this client waited for the PMT no longer applies
+    feed.idle = null;
+  };
+  if (track === 0) {
+    attachFeed(null);
+    return;
+  }
+  const applyPmt = (pmt, reason) => {
+    if (!writer.isOpen()) return;
+    const audio = pmt && pmt.audio && pmt.audio[track];
+    if (!audio) {
+      writer.fail(502, 'udp: ' + (reason || 'audio track ' + track + ' not found'));
+      return;
+    }
+    attachFeed(createAudioFilter(audio.pid));
+  };
+  if (feed.pmt) {
+    applyPmt(feed.pmt);
+    return;
+  }
+  cancelWait = waitForPmt(feed, UDP_PMT_TIMEOUT_MS, (pmt, reason) => {
+    cancelWait = null;
+    applyPmt(pmt, reason);
+  });
 }
 
 function handle(req, res) {
@@ -191,79 +369,24 @@ function handle(req, res) {
     res.end();
     return;
   }
-  const { group, port } = target;
-  // ?audio=<pid>: deliver the stream with only this audio track (see createAudioFilter).
-  const audio = /[?&]audio=(\d{1,4})(?:&|$)/.exec(req.url);
-  const filter = audio ? createAudioFilter(Number(audio[1])) : null;
-  const feed = openFeed(group, port);
-  let closed = false;
-
-  const close = (end) => {
-    logEnd(rec, end || 'client closed');
-    if (closed) return;
-    closed = true;
-    stats.clients--;
-    leaveFeed(feed, client);
-  };
-  const client = {
-    send(chunk) {
-      if (backlog(res) > MAX_BACKLOG) {
-        stats.dropped++;
-        stats.lastError = 'client too slow, dropped ' + group;
-        close('dropped');
-        res.destroy();
-        return;
-      }
-      const data = filter ? filter(chunk) : chunk;
-      if (!data.length) return;
-      logData(rec, data.length);
-      res.write(data); // live stream: never pause the socket, a slow reader just buffers briefly
-    },
-    end(reason) {
-      close(reason);
-      res.end();
-    },
-  };
-
-  stats.clients++;
-  res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-cache', Connection: 'close' });
-  // The buffered seconds first, flushed in modest batches to avoid a single 24 MB contiguous allocation
-  // (filtered chunk by chunk, as the filter expects whole datagrams).
-  const recent = feed.buffer.chunks();
-  if (recent.length) {
-    let burstBytes = 0;
-    let batch = [];
-    let batchBytes = 0;
-    const flushBatch = () => {
-      if (!batch.length) return;
-      res.write(batch.length === 1 ? batch[0] : Buffer.concat(batch, batchBytes));
-      batch = [];
-      batchBytes = 0;
-    };
-    for (const chunk of recent) {
-      const data = filter ? filter(chunk) : chunk;
-      if (!data.length) continue;
-      burstBytes += data.length;
-      batch.push(data);
-      batchBytes += data.length;
-      if (batchBytes >= BURST_BATCH) flushBatch();
-    }
-    flushBatch();
-    rec.burstBytes = burstBytes;
-    rec.burstMs = feed.buffer.ms();
-    if (burstBytes) logData(rec, burstBytes);
+  const trackMatch = /[?&]track=(\d{1,2})(?:&|$)/.exec(req.url);
+  if (/[?&]track=/.test(req.url) && !trackMatch) {
+    res.writeHead(400);
+    res.end();
+    return;
   }
-  feed.clients.add(client);
-  res.on('close', () => close());
+  serveUdp(target, trackMatch ? Number(trackMatch[1]) : 0, res, rec);
 }
 
-// GET of an Init7 URL into a Buffer: cb(err, body, finalUrl). Follows redirects within Init7's hosts.
-function fetchBuffer(url, maxBytes, cb, redirects) {
+// HTTPS GET for Init7 hosts: enforces host allowlist, follows up to 3 redirects and applies HLS_TIMEOUT_MS.
+// With `onData(chunk)`: streams chunks and stops early as soon as `onData` returns a non-null value.
+// Without `onData`: buffers the full response body up to `maxBytes`. Calls cb(err, result, finalUrl).
+function httpsGet(url, opts, cb) {
   let done = false;
-  const finish = (err, body) => {
+  const finish = (err, result, finalUrl) => {
     if (done) return;
     done = true;
-    cb(err, body, url);
+    cb(err, result, finalUrl === undefined ? url : finalUrl);
   };
   if (!core.allowedHlsUrl(url)) return finish(new Error('host not allowed'));
   let parsed;
@@ -272,15 +395,16 @@ function fetchBuffer(url, maxBytes, cb, redirects) {
   } catch (e) {
     return finish(e);
   }
-  const opts = {
+  const reqOpts = {
     hostname: parsed.hostname,
     port: parsed.port || undefined,
     path: parsed.pathname + parsed.search,
     agent: hlsAgent,
     timeout: HLS_TIMEOUT_MS,
   };
-  const req = https.get(opts, (r) => {
-    const left = redirects === undefined ? 3 : redirects;
+  if (opts.range) reqOpts.headers = { Range: opts.range };
+  const req = https.get(reqOpts, (r) => {
+    const left = opts.redirects === undefined ? 3 : opts.redirects;
     if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && left > 0) {
       r.resume();
       done = true;
@@ -288,28 +412,50 @@ function fetchBuffer(url, maxBytes, cb, redirects) {
       try {
         nextUrl = new URL(r.headers.location, url).href;
       } catch (e) {
-        return finish(e);
+        cb(e, null, url);
+        return;
       }
-      fetchBuffer(nextUrl, maxBytes, cb, left - 1);
+      httpsGet(nextUrl, Object.assign({}, opts, { redirects: left - 1 }), cb);
       return;
     }
-    if (r.statusCode !== 200) {
+    const ok = opts.range ? r.statusCode === 200 || r.statusCode === 206 : r.statusCode === 200;
+    if (!ok) {
       r.resume();
       finish(new Error('HTTP ' + r.statusCode));
       return;
     }
-    const parts = [];
+    const parts = opts.onData ? null : [];
     let size = 0;
     r.on('data', (d) => {
+      if (done) return;
       size += d.length;
-      if (size > maxBytes) req.destroy(new Error('response too large'));
-      else parts.push(d);
+      if (opts.onData) {
+        const hit = opts.onData(d);
+        if (hit !== undefined && hit !== null) {
+          finish(null, hit);
+          req.destroy();
+          return;
+        }
+        if (opts.maxBytes && size >= opts.maxBytes) {
+          finish(new Error('response too large'));
+          req.destroy();
+        }
+      } else if (opts.maxBytes && size > opts.maxBytes) {
+        req.destroy(new Error('response too large'));
+      } else {
+        parts.push(d);
+      }
     });
-    r.on('end', () => finish(null, Buffer.concat(parts)));
+    r.on('end', () => finish(null, opts.onData ? null : Buffer.concat(parts)));
     r.on('error', finish);
   });
   req.on('timeout', () => req.destroy(new Error('timeout')));
   req.on('error', finish);
+}
+
+// GET of an Init7 URL into a Buffer: cb(err, body, finalUrl). Follows redirects within Init7's hosts.
+function fetchBuffer(url, maxBytes, cb) {
+  httpsGet(url, { maxBytes }, cb);
 }
 
 function evictHlsCache(url) {
@@ -357,59 +503,42 @@ function fetchShared(url, maxBytes, ttl, cb) {
 // no multicast join is needed. Playback runs ~12 - 18 s behind live.
 function serveHls(target, req, res, rec) {
   const seen = new Set();
-  let open = true;
-  let started = false;
-  let filter = null;
+  let initialized = false;
   let failures = 0;
   let timer = null;
-  const stop = (end) => {
-    logEnd(rec, end || 'client closed');
-    if (!open) return;
-    open = false;
-    clearTimeout(timer);
-    stats.clients--;
-  };
-  const fail = (text, end) => {
-    stats.lastError = 'hls: ' + text;
-    if (!started) res.writeHead(502);
-    stop(end || 'error');
-    res.end();
-  };
+  const writer = createClientWriter(res, rec, {
+    maxBacklog: HLS_MAX_BACKLOG,
+    label: 'hls',
+    onClose() {
+      clearTimeout(timer);
+    },
+  });
   const failed = (err) => {
     stats.lastError = 'hls: ' + err.message;
-    if (++failures >= HLS_MAX_FAILURES) fail(err.message);
-    return open;
+    if (++failures >= HLS_MAX_FAILURES) writer.fail(502, 'hls: ' + err.message);
+    return writer.isOpen();
   };
   const send = (segment) => {
-    if (!started) {
+    if (!initialized) {
       if (target.track > 0) {
-        const audio = parsePmt(segment);
-        if (!audio || !audio[target.track]) return fail('audio track ' + target.track + ' not found');
-        filter = createAudioFilter(audio[target.track].pid);
+        const pmt = parsePmt(segment);
+        const audio = pmt && pmt.audio[target.track];
+        if (!audio) return writer.fail(502, 'hls: audio track ' + target.track + ' not found');
+        writer.setFilter(createAudioFilter(audio.pid));
       }
-      started = true;
-      res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-cache', Connection: 'close' });
+      initialized = true;
+      writer.start();
     }
-    if (backlog(res) > HLS_MAX_BACKLOG) {
-      stats.dropped++;
-      stats.lastError = 'client too slow, dropped hls';
-      stop('dropped');
-      res.destroy();
-      return;
-    }
-    const data = filter ? filter(segment) : segment;
-    if (!data.length) return;
-    logData(rec, data.length);
-    res.write(data);
+    writer.write(segment);
   };
   const next = (todo, retry) => {
-    if (!open) return;
+    if (!writer.isOpen()) return;
     if (!todo.length) {
       timer = setTimeout(poll, HLS_POLL_MS);
       return;
     }
     fetchShared(todo[0], HLS_MAX_SEGMENT, HLS_SEGMENT_TTL, (err, segment) => {
-      if (!open) return;
+      if (!writer.isOpen()) return;
       if (err) {
         if (!failed(err)) return;
         if (!retry) {
@@ -425,7 +554,7 @@ function serveHls(target, req, res, rec) {
   };
   const poll = () => {
     fetchShared(target.url, 1024 * 1024, HLS_PLAYLIST_TTL, (err, body, finalUrl) => {
-      if (!open) return;
+      if (!writer.isOpen()) return;
       if (err) {
         if (failed(err)) timer = setTimeout(poll, HLS_POLL_MS);
         return;
@@ -438,81 +567,32 @@ function serveHls(target, req, res, rec) {
       next(core.newSegments(urls, seen, HLS_START_SEGMENTS));
     });
   };
-  stats.clients++;
-  res.on('close', () => stop());
   poll();
 }
 
 // Reads the PAT/PMT from the first HLS_INFO_BYTES of an Init7 HLS segment via HTTP Range,
 // stopping as soon as the PMT is parsed (even if a server ignores Range and answers 200).
-function probeHlsSegment(segUrl, cb, redirects) {
-  let done = false;
-  const finish = (err, info) => {
-    if (done) return;
-    done = true;
-    cb(err, info || null);
-  };
-  if (!core.allowedHlsUrl(segUrl)) return finish(new Error('host not allowed'));
-  let parsed;
-  try {
-    parsed = new URL(segUrl);
-  } catch (e) {
-    return finish(e);
-  }
-  const opts = {
-    hostname: parsed.hostname,
-    port: parsed.port || undefined,
-    path: parsed.pathname + parsed.search,
-    headers: { Range: 'bytes=0-' + (HLS_INFO_BYTES - 1) },
-    agent: hlsAgent,
-    timeout: HLS_TIMEOUT_MS,
-  };
-  const req = https.get(opts, (r) => {
-    const left = redirects === undefined ? 3 : redirects;
-    if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && left > 0) {
-      r.resume();
-      done = true;
-      let nextUrl;
-      try {
-        nextUrl = new URL(r.headers.location, segUrl).href;
-      } catch (e) {
-        return finish(e);
-      }
-      probeHlsSegment(nextUrl, cb, left - 1);
-      return;
-    }
-    if (r.statusCode !== 200 && r.statusCode !== 206) {
-      r.resume();
-      finish(new Error('HTTP ' + r.statusCode));
-      return;
-    }
-    const scan = createPmtInfoScanner();
-    let rem = Buffer.alloc(0);
-    let size = 0;
-    r.on('data', (d) => {
-      if (done) return;
-      size += d.length;
-      const buf = rem.length ? Buffer.concat([rem, d]) : d;
-      const aligned = buf.length - (buf.length % 188);
-      if (aligned > 0) {
-        const info = scan(buf.subarray(0, aligned));
-        if (info) {
-          finish(null, info);
-          req.destroy();
-          return;
+function probeHlsSegment(segUrl, cb) {
+  const scan = createPmtScanner();
+  let rem = Buffer.alloc(0);
+  httpsGet(
+    segUrl,
+    {
+      range: 'bytes=0-' + (HLS_INFO_BYTES - 1),
+      maxBytes: HLS_INFO_BYTES,
+      onData(d) {
+        const buf = rem.length ? Buffer.concat([rem, d]) : d;
+        const aligned = buf.length - (buf.length % 188);
+        if (aligned > 0) {
+          const info = scan(buf.subarray(0, aligned));
+          if (info) return info;
         }
-      }
-      rem = aligned < buf.length ? Buffer.from(buf.subarray(aligned)) : Buffer.alloc(0);
-      if (size >= HLS_INFO_BYTES) {
-        finish(new Error('no PMT found'));
-        req.destroy();
-      }
-    });
-    r.on('end', () => finish(new Error('no PMT found')));
-    r.on('error', (e) => finish(e));
-  });
-  req.on('timeout', () => req.destroy(new Error('timeout')));
-  req.on('error', (e) => finish(e));
+        rem = aligned < buf.length ? Buffer.from(buf.subarray(aligned)) : Buffer.alloc(0);
+        return null;
+      },
+    },
+    (err, info) => cb(err || (!info ? new Error('no PMT found') : null), info || null),
+  );
 }
 
 function describeFromHls(hlsUrl, cb) {
@@ -529,11 +609,9 @@ function describeFromHls(hlsUrl, cb) {
   });
 }
 
-// GET /info/<group>:<port>[?hls=<playlist>]: joins the multicast group briefly and returns its video
-// and audio streams as described in the PMT ({ video: { pid, codec }, audio: [...] }). The multicast
-// streams keep broadcasters' descriptors (audio description, clean audio, 5.1), which Init7's HLS
-// remux drops. When multicast is unreachable and `hls` is supplied, falls back to reading the PMT
-// from the first 64 KB of the newest HLS segment (codecs still available, remuxed PIDs stripped).
+// GET /info/<group>:<port>[?hls=<playlist>]: returns the channel's video and audio streams from
+// its PMT ({ video: { pid, codec }, audio: [...] }). Uses the running feed's cached PMT when
+// available, else joins the multicast group briefly, falling back to a 64 KB HLS Range probe.
 function describe({ group, port }, reqUrl, res) {
   let hlsUrl = null;
   try {
@@ -542,29 +620,41 @@ function describe({ group, port }, reqUrl, res) {
   } catch (e) {
     // ignore malformed query
   }
+  let closed = false;
   const reply = (result) => {
-    if (!result || res.destroyed) return;
+    if (closed || !result || res.destroyed) return;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
     res.end(JSON.stringify(result));
   };
-  // The running channel's buffer already holds PMTs (they repeat every ~100 ms), so scan it
-  // incrementally without joining a second time or concatenating megabytes.
+  // A failed multicast lookup falls back to the HLS Range probe when the app passed the playlist.
+  const answer = (result, allowHlsFallback) => {
+    if (closed || !result) return;
+    if (allowHlsFallback && hlsUrl)
+      describeFromHls(hlsUrl, (err, hlsInfo) => reply(!err && hlsInfo ? hlsInfo : result));
+    else reply(result);
+  };
+  const waitMs = hlsUrl ? 2000 : 4000;
   const feed = feeds.get(group + ':' + port);
-  if (feed && feed.buffer.bytes()) {
-    const scan = createPmtInfoScanner();
-    for (const chunk of feed.buffer.chunks()) {
-      const known = scan(chunk);
-      if (known) {
-        reply(known);
-        return;
-      }
-    }
+  if (feed && feed.pmt) {
+    reply(feed.pmt);
+    return;
+  }
+  if (feed) {
+    // The channel is joined but no PMT has arrived yet: wait for the feed's own PMT instead of joining
+    // the group a second time.
+    const cancel = waitForPmt(feed, waitMs, (pmt, reason) =>
+      answer(pmt || { audio: null, video: null, error: reason || 'feed closed' }, !pmt),
+    );
+    res.on('close', () => {
+      closed = true;
+      cancel();
+    });
+    return;
   }
   const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-  const scan = createPmtInfoScanner();
+  const scan = createPmtScanner();
   let size = 0;
   let done = false;
-  let closed = false;
   const finish = (result, allowHlsFallback) => {
     if (done) return;
     done = true;
@@ -575,17 +665,9 @@ function describe({ group, port }, reqUrl, res) {
       // socket may never have joined
     }
     sock.close();
-    if (closed || !result || res.destroyed) return;
-    if (allowHlsFallback && hlsUrl) {
-      describeFromHls(hlsUrl, (err, hlsInfo) => {
-        if (closed || res.destroyed) return;
-        reply(!err && hlsInfo ? hlsInfo : result);
-      });
-      return;
-    }
-    reply(result);
+    answer(result, allowHlsFallback);
   };
-  const timer = setTimeout(() => finish({ audio: null, video: null, error: 'timeout' }, true), hlsUrl ? 2000 : 4000);
+  const timer = setTimeout(() => finish({ audio: null, video: null, error: 'timeout' }, true), waitMs);
   res.on('close', () => {
     closed = true;
     finish(null, false);

@@ -30,17 +30,6 @@ export const cachedPmtInfo = (channelId) => {
   return hit && hit.info && Date.now() - hit.time < ttlOf(hit) ? hit.info : null;
 };
 
-// Audio track info for a channel from the relay, or null.
-export async function fetchTrackInfo(channelId) {
-  const info = await fetchPmtInfo(channelId);
-  return info ? info.audio : null;
-}
-
-export const cachedTrackInfo = (channelId) => {
-  const info = cachedPmtInfo(channelId);
-  return info ? info.audio : null;
-};
-
 const sameLang = (a, b) => {
   if (!a || !b || isSpecialLanguage(a) || isSpecialLanguage(b)) return true;
   const la = a.toLowerCase();

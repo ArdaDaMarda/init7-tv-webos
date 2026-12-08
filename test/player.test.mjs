@@ -181,6 +181,43 @@ test('audio selection stays on the current channel across reload/resume and rese
   assert.equal(player.audioInfo().index, 1);
 });
 
+test('a desktop browser (no relay) switches audio in the player instead of reloading', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  const bridge = globalThis.PalmServiceBridge;
+  delete globalThis.PalmServiceBridge;
+  try {
+    const ch = { id: '233.50.230.13:5000', hls: 'https://api.tv.init7.net/ch13/index.m3u8' };
+    player.play(ch);
+    video.audioTracks = [
+      { language: 'de', enabled: true },
+      { language: 'fr', enabled: false },
+    ];
+    fire('playing');
+    await settle();
+
+    const loads = video.loads;
+    player.selectAudio(1);
+    await settle();
+    assert.equal(src(), ch.hls);
+    assert.equal(video.loads, loads);
+    assert.deepEqual(
+      video.audioTracks.map((t) => t.enabled),
+      [false, true],
+    );
+    assert.equal(player.audioInfo().index, 2);
+
+    // A reload that reports fewer tracks clamps the choice instead of disabling every track.
+    player.reload();
+    video.audioTracks = [{ language: 'de', enabled: true }];
+    fire('playing');
+    await settle();
+    assert.equal(video.audioTracks[0].enabled, true);
+    assert.equal(player.audioInfo().index, 1);
+  } finally {
+    globalThis.PalmServiceBridge = bridge;
+  }
+});
+
 test('stall watchdog always allows a full 4 ticks after attach even when currentTime stays 0', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const savedListeners = { ...listeners };
@@ -448,4 +485,28 @@ test('multicast-only channel with 0 UDP packets after 6 s reports no-multicast a
   assert.equal(states[states.length - 1].s, 'playing');
   fire('error');
   assert.equal(states[states.length - 1].detail.noMulticast, false);
+});
+
+test('multicast-only channel switches audio by track index (?track=n) without waiting for /info', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  infoResponse = () => ({ audio: null }); // /info has no PIDs at all
+  const mc = { id: '233.50.230.26:5000', hls: null };
+
+  player.play(mc);
+  await settle();
+  assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.26:5000');
+
+  video.audioTracks = [{ language: 'de' }, { language: 'en' }];
+  fire('playing');
+  await settle();
+
+  player.selectAudio(1);
+  await settle();
+  assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.26:5000?track=1');
+  fire('playing');
+  assert.equal(player.audioInfo().index, 2);
+
+  player.selectAudio(0);
+  await settle();
+  assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.26:5000');
 });

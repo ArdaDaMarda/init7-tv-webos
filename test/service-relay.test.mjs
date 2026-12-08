@@ -181,11 +181,11 @@ test('/udp flushes a >256 KB buffered burst in batches intact and cleans up on c
   const repeats = 350; // 350 * 940 B = ~329 KB
   for (let i = 0; i < repeats; i++) sock.emit('message', frame);
 
-  // Second client connects with ?audio=274 and must receive the whole filtered burst across batches.
+  // Second client connects with ?track=1 (PID 274) and must receive the whole filtered burst across batches.
   // Kept packets per frame: PAT + PMT + 272 + 274 = 4 * 188 = 752 B -> 350 * 752 = 263,200 B.
   const expected = repeats * 4 * 188;
   let received = Buffer.alloc(0);
-  const second = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.60:5000?audio=274' }, (res) => {
+  const second = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.60:5000?track=1' }, (res) => {
     res.on('data', (d) => (received = Buffer.concat([received, d])));
   });
   second.on('error', () => {});
@@ -221,6 +221,206 @@ test('/udp flushes a >256 KB buffered burst in batches intact and cleans up on c
 
   first.destroy();
   second.destroy();
+  await until(async () => {
+    const st = await new Promise((respond) => handlers.stats.start({ respond }));
+    return st.clients === 0;
+  }, 'clients count returns to 0');
+});
+
+test('/udp?track=n waits for the first PMT on a cold join, filters without duplicating packets, and returns 502 on missing track', async () => {
+  const beforeCount = sockets.length;
+  let status = 0;
+  let received = Buffer.alloc(0);
+  const cold = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.61:5000?track=1', agent: false }, (res) => {
+    status = res.statusCode;
+    res.on('data', (d) => (received = Buffer.concat([received, d])));
+  });
+  cold.on('error', () => {});
+  await until(() => sockets.length > beforeCount, 'cold feed UDP socket');
+  const sock = sockets[sockets.length - 1];
+
+  // Emit PAT, then PMT + video + both audio tracks in one frame: track 1 (PID 274) must arrive once, not twice.
+  const frame = Buffer.concat([pat, pmt, dataPacket(272, 1), dataPacket(273, 2), dataPacket(274, 3)]);
+  sock.emit('message', frame);
+  await until(() => received.length >= 4 * 188, 'cold filtered frame');
+  assert.equal(status, 200);
+  assert.equal(received.length, 4 * 188);
+  const pids = [];
+  for (let i = 0; i + 188 <= received.length; i += 188) {
+    pids.push(((received[i + 1] & 0x1f) << 8) | received[i + 2]);
+  }
+  assert.deepEqual(pids, [0, PMT_PID, 272, 274]);
+
+  // Missing track index on the warm feed returns 502 immediately.
+  const missingStatus = await new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: '/udp/233.50.230.61:5000?track=5', agent: false }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      })
+      .on('error', reject);
+  });
+  assert.equal(missingStatus, 502);
+
+  // Malformed track parameter returns 400.
+  const badStatus = await new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: '/udp/233.50.230.61:5000?track=abc', agent: false }, (res) => {
+        res.resume();
+        res.on('end', () => resolve(res.statusCode));
+      })
+      .on('error', reject);
+  });
+  assert.equal(badStatus, 400);
+
+  cold.destroy();
+  await until(async () => {
+    const st = await new Promise((respond) => handlers.stats.start({ respond }));
+    return st.clients === 0;
+  }, 'clients count returns to 0 after cold join');
+});
+
+test("/info on a just-joined feed waits for that feed's PMT instead of joining a second time", async () => {
+  const beforeCount = sockets.length;
+  const stream = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.62:5000' }, (res) => res.resume());
+  stream.on('error', () => {});
+  await until(() => sockets.length > beforeCount, 'feed UDP socket');
+  const feedSock = sockets[sockets.length - 1];
+
+  let info = null;
+  http
+    .get({ host: '127.0.0.1', port, path: '/info/233.50.230.62:5000', agent: false }, (res) => {
+      let body = '';
+      res.on('data', (d) => (body += d));
+      res.on('end', () => (info = JSON.parse(body)));
+    })
+    .on('error', () => {});
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(sockets.length, beforeCount + 1, 'no second multicast socket');
+  assert.equal(info, null, 'still waiting for the PMT');
+
+  feedSock.emit('message', Buffer.concat([pat, pmt, dataPacket(272, 1)]));
+  await until(() => info, '/info answer from the feed PMT');
+  assert.deepEqual(
+    info.audio.map((a) => a.pid),
+    [273, 274],
+  );
+  assert.equal(sockets.length, beforeCount + 1);
+
+  stream.destroy();
+  await until(async () => {
+    const st = await new Promise((respond) => handlers.stats.start({ respond }));
+    return st.clients === 0;
+  }, 'clients count returns to 0');
+});
+
+test('/info waiting on an idle feed stops its idle timer until the PMT arrives, then re-arms it', async () => {
+  const feedState = async () => {
+    const st = await new Promise((resolve, reject) => {
+      http
+        .get({ host: '127.0.0.1', port, path: '/stats', agent: false }, (res) => {
+          let body = '';
+          res.on('data', (d) => (body += d));
+          res.on('end', () => resolve(JSON.parse(body)));
+        })
+        .on('error', reject);
+    });
+    return st.feeds.find((f) => f.channel === '233.50.230.63:5000');
+  };
+  // A client joins and leaves before any data: the feed stays joined, idle, without a PMT.
+  const beforeCount = sockets.length;
+  const stream = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.63:5000' }, (res) => res.resume());
+  stream.on('error', () => {});
+  await until(() => sockets.length > beforeCount, 'feed UDP socket');
+  const feedSock = sockets[sockets.length - 1];
+  stream.destroy();
+  await until(async () => {
+    const f = await feedState();
+    return f && f.idle && f.clients === 0;
+  }, 'idle feed');
+
+  let info = null;
+  http
+    .get({ host: '127.0.0.1', port, path: '/info/233.50.230.63:5000', agent: false }, (res) => {
+      let body = '';
+      res.on('data', (d) => (body += d));
+      res.on('end', () => (info = JSON.parse(body)));
+    })
+    .on('error', () => {});
+  await until(async () => {
+    const f = await feedState();
+    return f && !f.idle;
+  }, 'idle timer stopped while /info waits');
+
+  feedSock.emit('message', Buffer.concat([pat, pmt]));
+  await until(() => info, '/info answer');
+  assert.equal(info.audio.length, 2);
+  assert.equal(sockets.length, beforeCount + 1);
+  const after = await feedState();
+  assert.equal(after.idle, true, 'idle timer re-armed after the wait');
+});
+
+test('a cold feed with /info and /udp?track=n both waiting keeps the stream after the PMT arrives', async () => {
+  const feedState = async () => {
+    const st = await new Promise((resolve, reject) => {
+      http
+        .get({ host: '127.0.0.1', port, path: '/stats', agent: false }, (res) => {
+          let body = '';
+          res.on('data', (d) => (body += d));
+          res.on('end', () => resolve(JSON.parse(body)));
+        })
+        .on('error', reject);
+    });
+    return st.feeds.find((f) => f.channel === '233.50.230.64:5000');
+  };
+  // A client joins and leaves before any data, so the feed is joined, idle and without a PMT.
+  const beforeCount = sockets.length;
+  const opener = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.64:5000' }, (res) => res.resume());
+  opener.on('error', () => {});
+  await until(() => sockets.length > beforeCount, 'feed UDP socket');
+  const feedSock = sockets[sockets.length - 1];
+  opener.destroy();
+  await until(async () => {
+    const f = await feedState();
+    return f && f.idle && f.clients === 0;
+  }, 'idle feed');
+
+  // /info waits first (adds no client), then /udp?track=1 waits behind it.
+  let info = null;
+  http
+    .get({ host: '127.0.0.1', port, path: '/info/233.50.230.64:5000', agent: false }, (res) => {
+      let body = '';
+      res.on('data', (d) => (body += d));
+      res.on('end', () => (info = JSON.parse(body)));
+    })
+    .on('error', () => {});
+  await until(async () => {
+    const f = await feedState();
+    return f && !f.idle;
+  }, '/info waiting');
+  // Another channel is playing meanwhile, so a feed found without clients or waiters is closed at once.
+  const other = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.65:5000' }, (res) => res.resume());
+  other.on('error', () => {});
+  await until(() => sockets.length > beforeCount + 1, 'other feed UDP socket');
+  let received = 0;
+  const stream = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.64:5000?track=1' }, (res) => {
+    res.on('data', (d) => (received += d.length));
+  });
+  stream.on('error', () => {});
+  await new Promise((r) => setTimeout(r, 50));
+
+  try {
+    feedSock.emit('message', Buffer.concat([pat, pmt, dataPacket(272, 1), dataPacket(274, 3)]));
+    await until(() => info && received >= 4 * 188, '/info answer and filtered stream data');
+    const f = await feedState();
+    assert.ok(f, 'the feed is still joined');
+    assert.equal(f.clients, 1, 'the /udp client is attached');
+    assert.equal(f.idle, false, 'no idle close pending for an active stream');
+  } finally {
+    // Close the connections even on failure, so a regression fails the run instead of hanging it.
+    stream.destroy();
+    other.destroy();
+  }
   await until(async () => {
     const st = await new Promise((respond) => handlers.stats.start({ respond }));
     return st.clients === 0;
