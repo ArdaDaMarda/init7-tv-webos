@@ -32,18 +32,20 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
 ## Hard rules
 
 - **Native `<video>` only.** DVB codecs (MPEG-2, MP2) don't play in hls.js/MSE.
-- **Target `chrome68` (app) and Node 8 syntax (`src/service/`, no `?.`/`??`).** No runtime dependencies, no UI framework.
+- **Target `chrome68` (app) and Node 8 syntax (`src/service/`, enforced via ESLint `ecmaVersion: 2017`).** No runtime
+  dependencies, no UI framework.
 - **Multicast goes through the relay** (`/udp/<group>:<port>`); the web engine can't open `udp://`.
 - **Never switch audio tracks inside the webOS player.** It desyncs, and on HLS `selectTrack` froze the picture for
-  8 – 12 s. Reload through the relay with only the chosen track: `/hls?track=<n>` (HLS) or `?audio=<pid>`
-  (multicast). LG `selectTrack` is only a fallback. See DECISIONS → [audio switching](docs/DECISIONS.md#audio-switching).
+  8 – 12 s. Reload through the relay with only the chosen track by index: `/hls?track=<n>` (HLS) or
+  `/udp/<group>:<port>?track=<n>` (multicast). See DECISIONS → [audio switching](docs/DECISIONS.md#audio-switching).
 - **`/hls` starts with the two newest segments** (Init7 publishes unevenly; one segment froze the player) and fetches
   only from `*.init7.net`. Parallel download was measured slower. See [hls-relay](docs/DECISIONS.md#hls-relay).
-- **A single-track stream that fails twice falls back to the default track** (`filterGaveUp` in `player.js`). Keep
-  that path, or a missing track retries for good.
-- **Automatic HLS → Multicast fallback** (`hlsFallback` in `player.js`): stalled HLS (~6 – 9 s) or a 2nd HLS error
-  switches to `/udp/<stream>` for 30 min, committed only once `timeupdate` advances (so non-IGMP setups revert to HLS
-  instead of getting stuck). Cleared on manual `reload()`. See DECISIONS → [hls-fallback](docs/DECISIONS.md#hls-fallback).
+- **A single-track stream that fails twice falls back to the default track** (`nextAfterFailure` in `player-state.js`).
+  Keep that path, or a missing track retries for good.
+- **Automatic HLS → Multicast fallback** (`nextAfterFailure` in `player-state.js`, `hlsFallback` in `player.js`): stalled
+  HLS (~6 – 9 s) or a 2nd HLS error switches to `/udp/<stream>` for 30 min, committed only once `timeupdate` advances
+  (so non-IGMP setups revert to HLS instead of getting stuck). Cleared on manual `reload()`. See DECISIONS →
+  [hls-fallback](docs/DECISIONS.md#hls-fallback).
 - **Empty `<video>` (`attach(null)`) before every relay stream and for the full retry delay** (≥ 1 s), on HLS and
   relay streams alike, to avoid wedging the webOS media pipeline.
 - **Relay streams carry `bufferingMinTime: 0`** as a webOS `mediaOption` (`relayType()` in `player.js`); without it

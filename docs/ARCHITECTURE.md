@@ -6,7 +6,7 @@
   channels, EPG,    │   ├─ HLS channel, default audio ─► <video> (native media pipeline)│
   HLS playlists     │   ├─ multicast channel ─► http://127.0.0.1:8077/udp/<group>:<port>│
                     │   ├─ other audio track ─► …/hls?track=<n>&url=<playlist>  (HLS)   │
-                    │   │                        …/udp/<group>:<port>?audio=<pid>       │
+                    │   │                        …/udp/<group>:<port>?track=<n>         │
                     │   └─ PMT info ──────────► …/info/<group>:<port>[?hls=<url>]       │
                     │                                   │                               │
  api.init7.net ─────┤                     relay service (src/service, Node.js)          │
@@ -29,14 +29,15 @@ The reasons behind each part are in [Decisions & findings](DECISIONS.md).
   lineup.
 - **EPG** (`epg.js`): all channels in 6-hour blocks, loaded around "now" and wherever the guide scrolls, reloaded
   after 3 h.
-- **Playback** (`player.js`): HLS goes straight to `<video>`, multicast through the relay, attached with a webOS
-  `mediaOption` that skips the player's ~4 s pre-roll. A watchdog reloads a stalled stream with backoff; if an HLS
-  stream stalls (~6 – 9 s) or errors twice, it falls back automatically to multicast for 30 min (cleared on manual
-  reload or if multicast fails to start). On multicast-only channels, if `/stats` still shows 0 received UDP packets
-  after 6 s, the app shows an IGMP router hint under the spinner. `App.startLog` records the timing of every start.
-- **Audio** (`player.js`, `tracks.js`): another track means a reload through the relay with only that track
-  (`/hls?track=<n>` or `?audio=<pid>`). After two failed starts the player falls back to the default track. Labels
-  come from the relay's `/info`, matched to the player's tracks and cached for 30 min.
+- **Playback** (`player.js`, `player-state.js`): `player-state.js` holds the pure state (a session per channel, an
+  attempt per attached stream), URL selector and failure escalation rule; `player.js` wires `<video>` events and timers. HLS goes straight to `<video>`, multicast
+  through the relay with `bufferingMinTime: 0`. A watchdog reloads stalled streams with backoff; if HLS stalls
+  (~6 – 9 s) or errors twice, it falls back to multicast for 30 min (cleared on manual reload or if multicast fails to
+  start). On multicast-only channels with 0 UDP packets after 6 s, the app shows an IGMP router hint under the spinner.
+  `App.startLog` records the timing of every start.
+- **Audio** (`player.js`, `tracks.js`): another track always reloads through the relay by track index (`/hls?track=<n>`
+  or `/udp/<group>:<port>?track=<n>`). After two failed starts the player falls back to the default track. `/info` feeds
+  display metadata (video codec, broadcaster labels, audio-description skip), cached 30 min (5 min for HLS fallback).
 - **UI:** each overlay (`banner`, `chlist`, `guide`, `menu`) has `show/hide/visible/onKey`; `main.js` routes keys and
   overlays call `actions.*` so modules have no cycles. `chlist.js` virtualizes rows; `guide.js` adds a filter/day
   toolbar and resizes `<video>` for picture-in-picture (`body.guide-open`); `menu.js` holds the audio and stream-info
@@ -50,9 +51,9 @@ alive. Pure helpers (PMT parsing, CRC-32, audio filter, stream buffer) are in `r
 | Endpoint | Returns |
 |---|---|
 | `/udp/<group>:<port>` | The multicast stream, starting with a burst of the last 6 s |
-| `/udp/<group>:<port>?audio=<pid>` | The same with only this audio track (PMT rewritten) |
+| `/udp/<group>:<port>?track=<n>` | The same with only audio track n (PMT rewritten; `502` if missing) |
 | `/hls?track=<n>&url=<playlist>` | An HLS channel as one endless MPEG-TS stream with only track n |
-| `/info/<group>:<port>[?hls=<url>]` | The video codec and audio tracks from the multicast PMT (falling back to a 64 KB HLS `Range` probe if multicast is unreachable), as JSON |
+| `/info/<group>:<port>[?hls=<url>]` | Video codec and audio tracks from the running feed's cached PMT, else a brief multicast join (falling back to a 64 KB HLS `Range` probe), as JSON |
 | `/stats` | Counters, joined channels and the last 30 requests |
 
 ## Build

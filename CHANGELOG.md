@@ -3,6 +3,18 @@
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Multicast audio switching selects the track by PMT index (`/udp/<group>:<port>?track=<n>`, like `/hls?track=<n>`)
+  instead of by PID, so it no longer depends on the app knowing the PIDs; LG's `selectTrack` fallback is gone. A missing
+  track returns `502`, and after two failed starts the player falls back to the default track.
+- Playback state is split into pure, unit-tested rules (`player-state.js`): one session per channel and one attempt per
+  attached stream. A failure during a tentative HLS → multicast fallback now returns to HLS and keeps the chosen track.
+- `/info` on a channel that was just joined waits for that channel's PMT instead of joining the multicast group a
+  second time.
+
 ## [1.4.1] - 2026-12-07
 
 ### Added

@@ -16,17 +16,17 @@ a programme guide.
 
 ## Features
 
-- **All 242 Init7 channels**: 102 via HLS (start in ~0.6 s, with automatic 30-min fallback to multicast if an HLS
-  stream stalls or fails) and 140 multicast-only channels through a small relay on the TV itself (~2 – 3.5 s, some
-  ARD/ZDF channels up to ~6.5 s). No extra device or router changes. When you zap quickly, only the channel you stop on
-  loads.
+- **All 242 Init7 channels**: 102 via HLS (start in ~1.3 – 1.8 s until the picture moves, with automatic 30-min
+  fallback to multicast if an HLS stream stalls or fails) and 140 multicast-only channels through a small relay on the
+  TV itself (~2 – 3.5 s, some ARD/ZDF channels up to ~6.5 s). No extra device or router changes. When you zap quickly,
+  only the channel you stop on loads.
 - **Full HD (1080p HEVC)** upgrade for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2 (replacing
   their regular 720p feeds)
 - **Programme guide** with now/next banner, programme details, live picture-in-picture, channel filters and day jump
 - **Channel list** with logos, what's on now, favourites and filters (All / ★ / DE / FR / IT / EN / World)
 - **Audio track list** with the broadcaster's labels ("Deutsch · Audio description", "Dolby Digital 5.1"). Switching
-  stays in A/V sync and takes ~1 s on multicast and ~1.3 s on HLS channels (~1.9 s in Full HD; after a switch on
-  HLS, playback runs ~15 s behind live). Each channel starts on its default audio track.
+  stays in A/V sync and takes ~1.1 s on multicast and ~1.4 – 1.6 s on HLS channels (~2 – 2.6 s in Full HD; after a
+  switch on HLS, playback runs ~15 s behind live). Each channel starts on its default audio track.
 - Channel number entry, previous channel (`0` or `▶`), resumes the last channel on start and stream info
 - Controls designed for the **LG AI Magic Remote** (no colour buttons needed); classic remotes work too
 
