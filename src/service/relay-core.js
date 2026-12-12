@@ -572,6 +572,9 @@ function videoSequenceInfo(codec, es) {
 const AUDIO_PROBE = 320;
 const VIDEO_PROBE = 2048;
 
+// TS packet at `i` has an adaptation field with random_access_indicator set.
+const randomAccess = (chunk, i) => (chunk[i + 3] & 0x20) !== 0 && chunk[i + 4] > 0 && (chunk[i + 5] & 0x40) !== 0;
+
 // Reads the header from the start of a collected PES packet of stream `t`.
 function readPes(t, now) {
   const pes = t.parts.length === 1 ? t.parts[0] : Buffer.concat(t.parts);
@@ -628,6 +631,9 @@ function createFrameMeter(everyMs, pmt) {
         if (pusi) {
           if (t.parts) readPes(t, now); // the previous PES was shorter than the probe
           if (now - t.at < everyMs) continue;
+          // Once read, video is read again only at a keyframe (random_access_indicator), not from every
+          // frame until the next SPS. Some channels send an SPS more often than the flag (233.50.230.5).
+          if (t.video && t.info && !randomAccess(chunk, i)) continue;
           t.parts = [];
         }
         t.parts.push(Buffer.from(pl));
@@ -715,23 +721,42 @@ function createAudioFilter(keepPid) {
   let pmtBuf = null; // { header, raw, sec, need } while assembling a (possibly multi-packet) PMT
   let pmtCc = -1;
   return (chunk) => {
+    // Kept packets are passed on as runs of the input (views, not copies): a run ends at a dropped or
+    // replaced packet. A chunk that keeps every packet is returned as one view of itself.
     const out = [];
-    for (let i = 0; i + 188 <= chunk.length; i += 188) {
-      if (chunk[i] !== 0x47) continue;
+    let run = -1; // start of the current run of kept packets
+    const keep = (i) => {
+      if (run < 0) run = i;
+    };
+    const cut = (end) => {
+      if (run >= 0 && end > run) out.push(chunk.subarray(run, end));
+      run = -1;
+    };
+    let i = 0;
+    for (; i + 188 <= chunk.length; i += 188) {
+      if (chunk[i] !== 0x47) {
+        cut(i);
+        continue;
+      }
       const pid = ((chunk[i + 1] & 0x1f) << 8) | chunk[i + 2];
       const pusi = (chunk[i + 1] & 0x40) !== 0;
       if (pid === 0 && pusi) {
         if (pmtPid < 0) pmtPid = pmtPidFromPat(readSection(chunk, i, 0));
-        if (pmtPid >= 0) out.push(chunk.subarray(i, i + 188));
+        if (pmtPid >= 0) keep(i);
+        else cut(i);
         continue;
       }
-      if (pmtPid < 0) continue;
+      if (pmtPid < 0) {
+        cut(i);
+        continue;
+      }
       if (pid === pmtPid) {
         if (pusi) {
           const first = packetPayload(chunk, i);
           if (!first || 1 + first[0] >= first.length) {
             pmtBuf = null;
-            if (ready) out.push(chunk.subarray(i, i + 188));
+            if (ready) keep(i);
+            else cut(i);
             continue;
           }
           const sec = Buffer.from(first.subarray(1 + first[0]));
@@ -743,7 +768,10 @@ function createAudioFilter(keepPid) {
             need,
           };
         } else {
-          if (!pmtBuf) continue;
+          if (!pmtBuf) {
+            cut(i);
+            continue;
+          }
           pmtBuf.raw.push(Buffer.from(chunk.subarray(i, i + 188)));
           const more = packetPayload(chunk, i);
           if (more) pmtBuf.sec = Buffer.concat([pmtBuf.sec, more]);
@@ -751,6 +779,7 @@ function createAudioFilter(keepPid) {
             pmtBuf.need = 3 + (((pmtBuf.sec[1] & 0x0f) << 8) | pmtBuf.sec[2]);
           }
         }
+        cut(i); // PMT packets are held until the section is complete, then sent (rewritten) in their place
         if (pmtBuf.need >= 3 && pmtBuf.sec.length >= pmtBuf.need) {
           const { header, raw, sec, need } = pmtBuf;
           pmtBuf = null;
@@ -770,10 +799,10 @@ function createAudioFilter(keepPid) {
         }
         continue;
       }
-      if (!ready) continue;
-      if (drop && drop.has(pid)) continue;
-      out.push(chunk.subarray(i, i + 188));
+      if (!ready || (drop && drop.has(pid))) cut(i);
+      else keep(i);
     }
+    cut(i);
     return out.length === 1 ? out[0] : Buffer.concat(out);
   };
 }

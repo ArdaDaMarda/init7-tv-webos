@@ -118,16 +118,23 @@ const pmt = psi(
   0x02,
   Buffer.concat([Buffer.from([0, 1, 0xc1, 0, 0, 0xe1, 0x00, 0xf0, 0]), es(0x1b, 256), es(0x81, 257), es(0x03, 258)]),
 );
-// A PES packet with a PTS around `frame`, split into TS packets (the first with payload_unit_start).
-function pes(pid, frame, size) {
+// A PES packet with a PTS around `frame`, split into TS packets (the first with payload_unit_start; with
+// `rai` also an adaptation field with random_access_indicator, as broadcasters mark keyframes).
+function pes(pid, frame, size, rai = false) {
   const data = Buffer.alloc(size, 0);
   Buffer.from([0, 0, 1, 0xc0, 0, 0, 0x80, 0x80, 5, 0x21, 0, 1, 0, 1]).copy(data);
   frame.copy(data, 14);
   const out = [];
-  for (let off = 0; off < size; off += 184) {
+  for (let off = 0; off < size;) {
     const p = Buffer.alloc(188, 0xff);
-    Buffer.from([0x47, (off === 0 ? 0x40 : 0) | (pid >> 8), pid & 0xff, 0x10]).copy(p);
-    data.copy(p, 4, off, Math.min(size, off + 184));
+    const head =
+      off === 0 && rai
+        ? [0x47, 0x40 | (pid >> 8), pid & 0xff, 0x30, 1, 0x40]
+        : [0x47, (off === 0 ? 0x40 : 0) | (pid >> 8), pid & 0xff, 0x10];
+    Buffer.from(head).copy(p);
+    const n = 188 - head.length;
+    data.copy(p, head.length, off, Math.min(size, off + n));
+    off += n;
     out.push(p);
   }
   return Buffer.concat(out);
@@ -159,6 +166,15 @@ test('createFrameMeter reads a track again only after everyMs, so a change shows
   assert.equal(meter.result().audio[0].layout, '2.0');
   meter.scan(pes(257, ac3(0x1e, 0xe1), 368), 1500);
   assert.equal(meter.result().audio[0].layout, '5.1');
+  // Video: the first SPS is read wherever it is; later ones only from PES marked as a random access point,
+  // so the frames between keyframes are not collected.
+  const v = createFrameMeter(1000);
+  v.scan(Buffer.concat([pat, pmt, pes(256, SPS_1080I25, 2208)]), 0);
+  assert.equal(v.result().video.height, 1080);
+  v.scan(pes(256, SPS_720P50, 2208), 1500);
+  assert.equal(v.result().video.height, 1080, 'not a marked keyframe: not read');
+  v.scan(pes(256, SPS_720P50, 2208, true), 1600);
+  assert.equal(v.result().video.height, 720);
   // Given the feed's PMT, a meter reads from the first packet without waiting for the next PMT.
   const seeded = createFrameMeter(1000, createPmtScanner()(Buffer.concat([pat, pmt])));
   assert.deepEqual(seeded.result().audio, [null, null]);

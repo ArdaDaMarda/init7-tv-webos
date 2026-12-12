@@ -30,8 +30,9 @@ another command). `npm run dev` and `npm run deploy` then fall back by themselve
 
 1. copy the `.ipk` to `/media/developer/temp/` over SSH;
 2. in a second session, run `luna-send -i -f luna://com.webos.appInstallService/dev/install
-   '{"id":"<app id>","ipkUrl":"/media/developer/temp/<file>.ipk","subscribe":true}' < /dev/null`. Stop it once it
-   reports `installed`; the closing "install has been disconnected" is harmless.
+   '{"id":"<app id>","ipkUrl":"/media/developer/temp/<file>.ipk","subscribe":true}' < /dev/null` under `timeout`.
+   Closing the session after `installed` doesn't end `luna-send` on the TV, the time limit does; the closing
+   "install has been disconnected" is harmless.
 
 **Give `luna-send` `< /dev/null`** over non-interactive SSH; without it, it exits silently and installs nothing.
 Change the root password of a rooted TV, or switch to key-based login.
@@ -64,7 +65,7 @@ relay can be queried with `fetch()` from the app's console (`<group>:<port>` is 
 
 | Relay URL (on the TV) | Returns |
 |---|---|
-| `http://127.0.0.1:8077/stats` | Counters, joined channels, the last 30 requests |
+| `http://127.0.0.1:8077/stats` | Counters, joined channels (with the UDP receive buffer `rcvbuf`), the last 30 requests |
 | `http://127.0.0.1:8077/info/<group>:<port>` | The channel's video codec and audio tracks from the multicast PMT |
 | `http://127.0.0.1:8077/hlsinfo?url=<encoded playlist URL>` | The same from the newest HLS segment (as used in HLS mode; see [what HLS drops](docs/API.md#hls-pmt)) |
 | `http://127.0.0.1:8077/measure/<group>:<port>` | Video scan and frame rate, and each track's audio frame header, of the multicast channel that is playing |

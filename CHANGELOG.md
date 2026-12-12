@@ -15,8 +15,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   audio frames in a **Measured** row ("AC-3 stereo · 48 kHz · 384 kbit/s"). Labels, the audio menu and the banner
   stay with the PMT.
 - `/measure/<group>:<port>` and `/hlsmeasure?url=<playlist>`: the video's sequence header / SPS and each track's audio
-  frame header, read from a playing multicast feed (never joins; each stream at most every 4 s) or from the newest
-  HLS segment.
+  frame header, read from a playing multicast feed (never joins; each stream at most every 4 s, video again only at a
+  keyframe) or from the newest HLS segment.
 - An `H.264` badge on the banner, next to `HEVC`.
 - `tools/ts-info.py`: audio and video info of one, several or all channels from multicast, with the same parsing
   rules as the relay, plus what the frames carry (layout, bitrate, scan, frame rate), teletext/DVB subtitles, HbbTV
@@ -34,6 +34,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   description" from the code), no "clean audio" for the user-defined classification `0x17`, and AC-3
   `component_type` `0x00` is read as mono instead of unknown. No label changes on today's channels.
 - The stall watchdog waits 12 s on every stream (HLS used 6 – 9 s).
+- Each multicast feed asks for a 2 MB UDP receive buffer (~1 MB granted on the G5, was 212 KB): the default
+  overflowed and lost datagrams, see [decisions](docs/DECISIONS.md#udp-rcvbuf).
+- The audio filter passes kept packets as runs of the input instead of copying each one; unchanged datagrams are not
+  copied at all.
+- `npm run deploy` on a rooted TV no longer leaves a `luna-send` installer process running on the TV.
 - A stream counts as recovered only after 10 s of playback, not at its first frame, so a stream that freezes right
   after starting now backs off (1, 2, 4 … 15 s) and shows its attempt count instead of reloading every 13 s silently.
 - Status messages name the cause: "HLS stream keeps failing — try Prefer multicast" (from the 2nd retry, TV only),

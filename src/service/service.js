@@ -45,10 +45,13 @@ const HLS_INFO_BYTES = 64 * 1024; // PAT + PMT sit at the start of every Init7 H
 // first request until METER_IDLE_MS after the last, each stream's header at most every METER_EVERY_MS
 // (Stream info asks every 5 s).
 const METER_EVERY_MS = 4000;
-const METER_IDLE_MS = 30000;
+const METER_IDLE_MS = 12000; // Stream info asks every 5 s: two missed requests
 const METER_WAIT_MS = 2000; // a new meter waits this long for every track's first frame
 // The first frame of each track sits 80 - 400 KB into an HD segment, up to ~600 KB in Full HD (measured).
 const HLS_MEASURE_BYTES = 2 * 1024 * 1024;
+// Kernel receive buffer of a multicast socket. The default (212 KB on the G5) lasts < 100 ms at 27 Mbit/s and
+// overflowed there (UDP RcvbufErrors); Linux caps the request at net.core.rmem_max (512 KB, used doubled).
+const UDP_RCVBUF_BYTES = 2 * 1024 * 1024;
 const hlsAgent = new https.Agent({ keepAlive: true });
 const hlsCache = new Map(); // URL -> { waiters } while loading, then { body, finalUrl, bytes, timer } until TTL
 let hlsCacheBytes = 0;
@@ -125,6 +128,7 @@ function openFeed(group, port) {
     idle: null,
     meter: null, // audio frame headers while Stream info asks for them, see measure()
     meterUntil: 0,
+    rcvbuf: 0, // receive buffer the kernel granted (bytes), for /stats
   };
   feeds.set(key, feed);
   sock.on('message', (buf) => {
@@ -156,6 +160,12 @@ function openFeed(group, port) {
   });
   // Binding to the group address keeps other groups on the same port out of this socket.
   sock.bind({ port, address: group, exclusive: false }, () => {
+    try {
+      sock.setRecvBufferSize(UDP_RCVBUF_BYTES);
+      feed.rcvbuf = sock.getRecvBufferSize();
+    } catch (e) {
+      stats.lastError = 'setRecvBufferSize: ' + e; // keeps the default buffer
+    }
     try {
       sock.addMembership(group);
     } catch (e) {
@@ -362,6 +372,7 @@ function handle(req, res) {
       packets: f.packets,
       bufferedMs: f.buffer.ms(),
       bufferedBytes: f.buffer.bytes(),
+      rcvbuf: f.rcvbuf,
     }));
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
     res.end(JSON.stringify(Object.assign({ now: Date.now(), feeds: open, bytesAtMs: BYTES_AT, connections }, stats)));

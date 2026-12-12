@@ -97,6 +97,19 @@ test('audio filter keeps one audio track and rewrites the PMT with a valid CRC',
   assert.equal(crc32(pmtPayload.subarray(0, sectionLen)), 0);
   // later chunks: the filter remembers which PIDs to drop
   assert.deepEqual(pidsOf(filter(Buffer.concat([dataPacket(273, 1), dataPacket(274, 1)]))), [274]);
+  // a chunk with nothing to drop comes back as itself, not a copy; kept runs around a drop stay in order
+  const video = Buffer.concat([272, 274, 302, 272].map((pid) => dataPacket(pid, 2)));
+  const same = filter(video);
+  assert.equal(same.buffer, video.buffer);
+  assert.equal(same.length, video.length);
+  const mixed = Buffer.concat([
+    dataPacket(272, 3),
+    dataPacket(274, 3),
+    dataPacket(273, 3),
+    dataPacket(302, 3),
+    dataPacket(275, 3),
+  ]);
+  assert.deepEqual(pidsOf(filter(mixed)), [272, 274, 302]);
 });
 
 function multiPackets(pid, sec, startCc = 0) {

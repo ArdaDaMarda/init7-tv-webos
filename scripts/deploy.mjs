@@ -62,9 +62,13 @@ async function installOverSsh(ipk) {
   }
 
   // With "subscribe" the call keeps reporting states and never ends by itself, so the session is
-  // closed from here once the result is known.
+  // closed from here once the result is known. Closing it doesn't stop luna-send on the TV (one was left
+  // running per install), so `timeout` ends it shortly after INSTALL_TIMEOUT where the TV has it.
   const params = JSON.stringify({ id: appId, ipkUrl: remoteIpk, subscribe: true });
-  const call = `luna-send -i -f luna://com.webos.appInstallService/dev/install '${params}' < /dev/null`;
+  const limit = Math.ceil(INSTALL_TIMEOUT / 1000) + 10;
+  const call =
+    `$(command -v timeout >/dev/null && echo timeout ${limit}) ` +
+    `luna-send -i -f luna://com.webos.appInstallService/dev/install '${params}' < /dev/null`;
   const install = await open();
   try {
     await new Promise((resolve, reject) => {

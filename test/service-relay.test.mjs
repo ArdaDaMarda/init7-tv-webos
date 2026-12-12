@@ -38,6 +38,9 @@ dgram.createSocket = () => {
     if (cb) setImmediate(cb);
   };
   sock.addMembership = (group) => sock.joined.push(group);
+  // Linux caps the request at net.core.rmem_max and reports it doubled, like the G5 (512 KB max).
+  sock.setRecvBufferSize = (n) => (sock.rcvbuf = Math.min(n, 512 * 1024) * 2);
+  sock.getRecvBufferSize = () => sock.rcvbuf;
   sock.dropMembership = (group) => {
     sock.dropped = group;
   };
@@ -218,6 +221,7 @@ test('/udp flushes a >256 KB buffered burst in batches intact and cleans up on c
   });
   const feedStat = statsJson.feeds.find((f) => f.channel === '233.50.230.60:5000');
   assert.equal(feedStat.packets, repeats);
+  assert.equal(feedStat.rcvbuf, 1024 * 1024, 'asks for a larger receive buffer than the default');
 
   first.destroy();
   second.destroy();

@@ -97,9 +97,11 @@ sent; nothing there changes from a measurement.
   from the MPEG-2 sequence header, the H.264 VUI or the HEVC VPS timing info, only if sent, and is named like
   broadcast does: fields for interlaced (`1920×1080i50` = 25 frames), frames for progressive (`1280×720p50`). Until
   the first answer (and on desktop) the row shows the decoder's size without a scan.
-- **Read on demand:** a feed reads the headers only from the first `/measure` request until 30 s after the last (each
+- **Read on demand:** a feed reads the headers only from the first `/measure` request until 12 s after the last (each
   stream at most every 4 s; the page asks every 5 s), from packets it receives anyway, starting from the feed's
-  PMT; it never joins a group. `/hlsmeasure` reads the
+  PMT; it never joins a group. After the first read, video is read again only from a PES marked as a keyframe
+  (`random_access_indicator`), not from every frame until the next SPS. Four of five channels checked on 12 Dec mark
+  exactly their SPS-carrying PES; 233.50.230.5 sends the SPS every second but marks only every ~2.7 s. `/hlsmeasure` reads the
   newest segment with `Range` until every stream has been read (≤ 2 MB; audio frames sit 80 – 400 KB in, up to ~600
   KB in Full HD; segments start with a keyframe, so the SPS comes first) and measures each segment once. The page asks
   on opening and every 5 s; measure requests stay out of the connection log.
@@ -162,7 +164,13 @@ multicast without being asked and needed a 4-state machine.
 
 - **140 of 242 channels are multicast-only** (HLS returns 410), and the web engine can't open `udp://` or `rtp://`
   (eight variants tried). A webOS JS service on the TV joins multicast and serves MPEG-TS on `127.0.0.1:8077`.
-- **The relay is also the audio filter:** it drops the other audio PIDs and rewrites the PMT with a new CRC-32.
+- **The relay is also the audio filter:** it drops the other audio PIDs and rewrites the PMT with a new CRC-32. Kept
+  packets pass as runs of the input, not copied one by one: a datagram with nothing to drop goes out as itself (on
+  12 Dec 39 % of Das Erste's datagrams with four audio tracks, 79 % of SRF 1's).
+- <a name="udp-rcvbuf"></a>**A larger UDP receive buffer.** The G5's default socket buffer is 212 KB
+  (`net.core.rmem_default`), under 100 ms at 27 Mbit/s: `/proc/net/snmp` counted 788 `RcvbufErrors` (each a lost
+  datagram of 7 TS packets) in 3 h of uptime on 12 Dec. Each feed asks for 2 MB; Linux caps it at `rmem_max`
+  (512 KB) and doubles it, so ~1 MB, shown per feed as `rcvbuf` in `/stats`.
 
 ## Relay tricks
 
