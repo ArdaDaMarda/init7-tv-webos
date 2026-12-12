@@ -44,6 +44,9 @@ Both transports go through the same PMT parser (`audioStreams` in `relay-core.js
   ISO 639 descriptor (EN 300 468), so Das Erste's `mis` track reads "Deutsch · Audio description".
 - **Unknown stays unknown:** user-defined classifications (`0x17`–`0x1f`) and unmapped stream types give no purpose or
   codec. AC-3 `component_type` `0x00` is mono as sent, not a placeholder.
+- **Shown as parsed everywhere but Stream info:** track names, purposes, "5.1" and the video codec in the audio menu,
+  the banner and the track-0 audio-description skip come from these values unchanged. Only Stream info adds what the
+  frames carry ([measured audio](#measured-audio)); a measurement never changes a label.
 - **Verified on 12 Dec 2026** on every channel: 109 HLS playlists (64 KB probe) and 235 multicast channels, with the
   same track count and order as an independent PMT dump.
 
@@ -79,10 +82,10 @@ apart, in Stream info ([measured audio](#measured-audio)). Correcting labels fro
 
 ## <a name="measured-audio"></a>Stream info shows what the stream carries, everything else the PMT
 
-The relay reads the stream's own headers for Stream info: the video's scan and frame rate in the **Video** row
-("1920×1080i50 · H.264": the coded size from the stream's own headers, so a reduced width such as 960×1080 shows) and the playing track's audio frames in the **Measured** row ("AC-3 stereo · 48 kHz ·
-384 kbit/s"). Labels, the audio menu and the banner stay with the PMT as sent; nothing there changes from a
-measurement.
+The relay reads the stream's own headers for Stream info: the coded size, scan and frame rate in the **Video** row
+("1920×1080i50 · H.264"; a reduced width such as 960×1080 shows as sent) and the playing track's audio frames in the
+**Measured** row ("AC-3 stereo · 48 kHz · 384 kbit/s"). Labels, the audio menu and the banner stay with the PMT as
+sent; nothing there changes from a measurement.
 
 - **Banner:** only the resolution (measured: `videoHeight`) and the video codec, `H.264` or `HEVC` (the PMT stream
   type, which the decoder needs; MPEG-2 gets none). No audio badge: the track's name is in the ▶ menu, and a measured
@@ -95,7 +98,8 @@ measurement.
   broadcast does: fields for interlaced (`1920×1080i50` = 25 frames), frames for progressive (`1280×720p50`). Until
   the first answer (and on desktop) the row shows the decoder's size without a scan.
 - **Read on demand:** a feed reads the headers only from the first `/measure` request until 30 s after the last (each
-  stream at most once a second), from packets it receives anyway; it never joins a group. `/hlsmeasure` reads the
+  stream at most every 4 s; the page asks every 5 s), from packets it receives anyway, starting from the feed's
+  PMT; it never joins a group. `/hlsmeasure` reads the
   newest segment with `Range` until every stream has been read (≤ 2 MB; audio frames sit 80 – 400 KB in, up to ~600
   KB in Full HD; segments start with a keyframe, so the SPS comes first) and measures each segment once. The page asks
   on opening and every 5 s; measure requests stay out of the connection log.
@@ -119,9 +123,9 @@ between the two.
 
 - **Shown only what the playing stream carries:** track names, audio-description / clean-audio marks, "5.1" and the
   video codec come from the transport that plays and are never filled in from the other one. After a switch the old
-  values are cleared at once; a single-track stream (non-default track) takes its track list from the new transport's
-  PMT. So HLS shows less ([what it lacks](API.md#hls-pmt)); "Audio description" still appears there where the language
-  code itself says so (`NAR`, `qad`).
+  values (and the retry count in Stream info) are cleared at once; a single-track stream (non-default track) takes
+  its track list from the new transport's PMT. So HLS shows less ([what it lacks](API.md#hls-pmt)); "Audio
+  description" still appears there where the language code itself says so (`NAR`, `qad`).
 - **The setting:** one row in the ▶ menu, `preferMulticast` in `settings.js` (localStorage, kept across restarts).
   Shown only on the TV; desktop Chrome has no relay and ignores it. Changing it reloads the current channel on the
   other transport and keeps the chosen audio track; its labels are read again from the new transport.
@@ -133,7 +137,9 @@ between the two.
   a 1 s delay with no message.
 - **Messages point to the remedy, never apply it** (`status-text.js`): from the 2nd HLS retry "HLS stream keeps
   failing — try Prefer multicast"; with 0 multicast packets after 6 s the IGMP hint, plus "or turn off Prefer
-  multicast" on channels that also have HLS; "TV relay service not running" when the relay didn't start.
+  multicast" on channels that also have HLS; "TV relay service not running" when the relay didn't start. The message
+  stays until the playback clock moves, not just to the first frame, so it remains readable on a stream that freezes
+  right after it.
 - **The audio fallback stays:** a single-track stream that fails to start twice plays the default track on the same
   transport ("English not available on this stream, playing Deutsch").
 

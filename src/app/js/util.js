@@ -80,11 +80,6 @@ export function langName(code) {
 // audio description and the ISO 639 local-use range qaa-qtz (e.g. "qks" for clear speech).
 export const isSpecialLanguage = (code) => /^(mis|mul|und|zxx|nar|q[a-t][a-z])$/i.test(code || '');
 
-// Tracks that should never become the remembered default language.
-export function isRealLanguage(code) {
-  return !!code && !isSpecialLanguage(code);
-}
-
 // Short 2-4 character monogram shown when a channel logo is missing or fails to load.
 export function channelAbbr(name) {
   const words = String(name || '')

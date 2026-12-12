@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { channelAbbr, esc, isRealLanguage, langName, logoHtml, progress } from '../src/app/js/util.js';
+import { channelAbbr, esc, isSpecialLanguage, langName, logoHtml, progress } from '../src/app/js/util.js';
 
 test('esc escapes HTML from API text', () => {
   assert.equal(esc('<b>"Tom" & \'Jerry\'</b>'), '&lt;b&gt;&quot;Tom&quot; &amp; &#39;Jerry&#39;&lt;/b&gt;');
@@ -21,11 +21,12 @@ test('langName maps DVB codes', () => {
   assert.equal(langName(''), 'Unknown');
 });
 
-test('audio description / multilingual / special tracks are not real languages', () => {
-  assert.ok(isRealLanguage('deu'));
-  assert.ok(isRealLanguage('en'));
-  for (const c of ['NAR', 'qad', 'qks', 'qtz', 'mis', 'mul', 'qaa', 'und', 'zxx', '', undefined]) {
-    assert.ok(!isRealLanguage(c), String(c));
+test('audio description / multilingual / special codes are special languages (wildcards when matching)', () => {
+  assert.ok(!isSpecialLanguage('deu'));
+  assert.ok(!isSpecialLanguage('en'));
+  assert.ok(!isSpecialLanguage(''));
+  for (const c of ['NAR', 'qad', 'qks', 'qtz', 'mis', 'mul', 'qaa', 'und', 'zxx']) {
+    assert.ok(isSpecialLanguage(c), c);
   }
 });
 

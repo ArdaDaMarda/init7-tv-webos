@@ -42,8 +42,9 @@ const HLS_PLAYLIST_TTL = 500;
 const HLS_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 const HLS_INFO_BYTES = 64 * 1024; // PAT + PMT sit at the start of every Init7 HLS segment
 // Audio frame headers for Stream info (/measure, /hlsmeasure). A feed reads them only while asked: from the
-// first request until METER_IDLE_MS after the last, each track's header at most every METER_EVERY_MS.
-const METER_EVERY_MS = 1000;
+// first request until METER_IDLE_MS after the last, each stream's header at most every METER_EVERY_MS
+// (Stream info asks every 5 s).
+const METER_EVERY_MS = 4000;
 const METER_IDLE_MS = 30000;
 const METER_WAIT_MS = 2000; // a new meter waits this long for every track's first frame
 // The first frame of each track sits 80 - 400 KB into an HD segment, up to ~600 KB in Full HD (measured).
@@ -732,7 +733,7 @@ function measure({ group, port }, res) {
   if (!feed) return replyJson(res, { audio: null, error: 'not playing' });
   const started = Date.now();
   feed.meterUntil = started + METER_IDLE_MS;
-  if (!feed.meter) feed.meter = core.createFrameMeter(METER_EVERY_MS);
+  if (!feed.meter) feed.meter = core.createFrameMeter(METER_EVERY_MS, feed.pmt);
   const check = () => {
     const meter = feed.meter;
     if (meter && !meter.complete() && Date.now() - started < METER_WAIT_MS && feeds.get(feed.key) === feed) {

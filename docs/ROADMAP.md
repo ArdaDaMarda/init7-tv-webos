@@ -29,7 +29,8 @@ are `runningMs` (until playback moves; first frame arrives ~0.6 s on HLS).
 - [ ] **Prefer multicast:** toggle both ways on an HLS channel with a non-default track (track kept, labels from the
       new transport); in HLS mode `/stats` shows no feed for the channel; the setting survives an app restart.
 - [ ] Provoke audio fallback to track 0 and segment retry.
-- [ ] **Status messages:** a frozen HLS stream backs off and shows "HLS stream keeps failing — try Prefer multicast";
+- [ ] **Status messages:** a frozen HLS stream backs off and shows "HLS stream keeps failing — try Prefer multicast",
+      which stays over the frozen first frame and goes once the picture moves;
       the longer IGMP hint fits on one line (and wraps with the guide open); Stream info shows the retries.
 - [ ] **Measured values:** Stream info shows "measuring…", then e.g. "1920×1080i50 · H.264" and "AC-3 stereo ·
       48 kHz · 384 kbit/s" for the playing track on HLS and multicast, also after an audio switch; the rows fit;

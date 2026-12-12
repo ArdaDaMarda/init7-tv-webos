@@ -32,8 +32,9 @@ description and clean audio labels.*
   channels only with Prefer multicast, because Init7's HLS drops them, see [API notes](docs/API.md#hls-pmt)). Switching
   stays in A/V sync and takes ~1.1 s on multicast and ~1.4 – 1.6 s on HLS channels (~2 – 2.6 s in Full HD; after a
   switch on HLS, playback runs ~15 s behind live). Each channel starts on its default audio track.
-- Channel number entry, previous channel (`0` or `▶`), resumes the last channel on start and stream info (with what
-  the stream really carries: "1920×1080i50" or "1280×720p50", and the audio, e.g. "AC-3 stereo" where the broadcaster declares
+- Channel number entry, previous channel (`0` or `▶`), resumes the last channel on start
+- **Stream info** with what the playing stream really carries, read from its own headers: "1920×1080i50 · H.264" or
+  "1280×720p50 · H.264", and the audio, e.g. "AC-3 stereo · 48 kHz · 384 kbit/s" (also where the broadcaster declares
   5.1)
 - Controls designed for the **LG AI Magic Remote** (no colour buttons needed); classic remotes work too
 
@@ -53,6 +54,10 @@ app uses the TV's native player. That player has two limits, which a small relay
 HLS and multicast are kept apart: each channel plays one of them, chosen by **Prefer multicast**, and its track labels
 come from the same transport. Init7's HLS is a remux that drops the audio description and clean audio markers, the
 Dolby Digital channel layout, teletext and subtitles; multicast carries the broadcast unchanged.
+
+Track names, audio-description marks and "5.1" are shown exactly as the broadcaster sends them, even where they are
+wrong (SRF info declares 5.1 and sends stereo); nothing is guessed or corrected. Only Stream info shows what the
+stream really carries, so a mismatch is visible there next to the sent label.
 
 The player would also preroll ~4 s before it starts a live stream; the app turns that off with an undocumented
 webOS player option. The relay keeps the last 6 s of the channel and sends them at once, so a reload or an audio

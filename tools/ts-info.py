@@ -664,14 +664,14 @@ def frame_info(codec, es):
                     fscod = b >> 6
                     blocks = [1, 2, 3, 6][(b >> 4) & 3] if fscod != 3 else 6
                     hz = [48000, 44100, 32000][fscod] if fscod != 3 else [24000, 22050, 16000, 0][(b >> 4) & 3]
-                    if not hz:
-                        return {}
-                    kbps = round(frmsiz * 2 * 8 * hz / (blocks * 256) / 1000)
-                    return {'format': 'E-AC-3', 'layout': _layout(acmod, lfe), 'kbps': kbps, 'hz': hz}
+                    if hz:  # else not a frame header: search on, as the relay does
+                        kbps = round(frmsiz * 2 * 8 * hz / (blocks * 256) / 1000)
+                        return {'format': 'E-AC-3', 'layout': _layout(acmod, lfe), 'kbps': kbps, 'hz': hz}
                 i = es.find(b'\x0b\x77', i + 1)
         elif codec == 'MP2':
             for i in range(min(len(es) - 4, 20000)):
-                if es[i] == 0xFF and es[i + 1] & 0xE0 == 0xE0 and (es[i + 1] >> 1) & 3 == 2:
+                # MPEG-1 or MPEG-2 only (version 01 is reserved, MPEG-2.5 has no Layer II), Layer II
+                if es[i] == 0xFF and es[i + 1] & 0xF0 == 0xF0 and (es[i + 1] >> 1) & 3 == 2:
                     br, sr = es[i + 2] >> 4, (es[i + 2] >> 2) & 3
                     if 0 < br < 15 and sr < 3:
                         mpeg1 = es[i + 1] & 0x08
@@ -975,7 +975,8 @@ def print_line(r):
     if v:
         vt = v['codec']
         if v.get('width'):
-            vt += ' %dx%d%s' % (v['width'], v['height'], 'p' if v.get('progressive', True) else 'i')
+            scan = {True: 'p', False: 'i'}.get(v.get('progressive'), '')  # '' = scan not signalled
+            vt += ' %dx%d%s' % (v['width'], v['height'], scan)
     extras = []
     for o in r['other']:
         if o.get('pages'):

@@ -63,8 +63,11 @@ player.onState = (s, detail) => {
   const text = s === 'no-multicast' ? retryText({ ...detail, noMulticast: true }) : s === 'retry' && retryText(detail);
   if (s === 'playing') {
     spinnerEl.classList.add('hidden');
-    reconnectEl.classList.add('hidden');
     banner.refresh();
+  } else if (s === 'running') {
+    // The hint stays until the clock moves: webOS fires `playing` at the first frame, also on a stream that
+    // freezes right after (the HLS PTS bug), where the hint matters most.
+    reconnectEl.classList.add('hidden');
   } else if (s === 'no-multicast' || (s === 'retry' && detail.noMulticast)) {
     spinnerEl.classList.remove('hidden');
     reconnectEl.textContent = text;

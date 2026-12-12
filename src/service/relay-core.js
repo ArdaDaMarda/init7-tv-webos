@@ -309,7 +309,8 @@ function audioFrameInfo(codec, es) {
     }
   } else if (codec === 'MP2') {
     for (let i = 0; i + 4 <= es.length; i++) {
-      if (es[i] !== 0xff || (es[i + 1] & 0xe0) !== 0xe0 || ((es[i + 1] >> 1) & 3) !== 2) continue;
+      // Sync, MPEG-1 or MPEG-2 (version 01 is reserved, MPEG-2.5 has no Layer II), Layer II.
+      if (es[i] !== 0xff || (es[i + 1] & 0xf0) !== 0xf0 || ((es[i + 1] >> 1) & 3) !== 2) continue;
       const br = es[i + 2] >> 4;
       const sr = (es[i + 2] >> 2) & 3;
       if (br === 0 || br === 15 || sr === 3) continue;
@@ -587,9 +588,9 @@ function readPes(t, now) {
 
 // Reads stream headers from a live MPEG-TS stream: each audio track's frame header and the video's sequence
 // header / SPS. Feed chunks to `scan(chunk, now)`; a stream is read again at most every `everyMs` (Infinity:
-// only the first). `result()` = { video: info | null, audio: [frame | null] } with audio in PMT order (the
+// only the first). `pmt` ({ video, audio } as from createPmtScanner) skips waiting for the next PMT. `result()` = { video: info | null, audio: [frame | null] } with audio in PMT order (the
 // app's track index); audio is null until the PMT is seen. `complete()` = every stream has been read.
-function createFrameMeter(everyMs) {
+function createFrameMeter(everyMs, pmt) {
   const scanPmt = createPmtScanner();
   let audio = null;
   let video = null;
@@ -603,14 +604,18 @@ function createFrameMeter(everyMs) {
     parts: null,
     size: 0,
   });
+  const useStreams = (p) => {
+    audio = p.audio.map((a) => stream(a, false));
+    video = p.video ? stream(p.video, true) : null;
+    byPid = new Map(audio.concat(video ? [video] : []).map((t) => [t.pid, t]));
+  };
+  if (pmt) useStreams(pmt);
   return {
     scan(chunk, now) {
       if (!audio) {
-        const pmt = scanPmt(chunk);
-        if (!pmt) return;
-        audio = pmt.audio.map((a) => stream(a, false));
-        video = pmt.video ? stream(pmt.video, true) : null;
-        byPid = new Map(audio.concat(video ? [video] : []).map((t) => [t.pid, t]));
+        const found = scanPmt(chunk);
+        if (!found) return;
+        useStreams(found);
       }
       for (let i = 0; i + 188 <= chunk.length; i += 188) {
         if (chunk[i] !== 0x47) continue;

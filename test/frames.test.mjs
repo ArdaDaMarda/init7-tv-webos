@@ -4,7 +4,13 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const { audioFrameInfo, createFrameMeter, crc32, videoSequenceInfo } = require('../src/service/relay-core.js');
+const {
+  audioFrameInfo,
+  createFrameMeter,
+  createPmtScanner,
+  crc32,
+  videoSequenceInfo,
+} = require('../src/service/relay-core.js');
 
 // AC-3 syncinfo + BSI start: bsid 8, bsmod 0, 48 kHz. `bsi` = the byte after bsmod (acmod first).
 const ac3 = (frm, bsi) => Buffer.from([0x0b, 0x77, 0, 0, frm, 0x40, bsi, 0]);
@@ -35,6 +41,9 @@ test('MP2 frame headers give the mode as sent, also joint stereo', () => {
   assert.equal(audioFrameInfo('MP2', mp2(1)).layout, 'joint stereo');
   assert.equal(audioFrameInfo('MP2', mp2(2)).layout, 'dual mono');
   assert.equal(audioFrameInfo('MP2', mp2(3)).layout, 'mono');
+  // MPEG-2 low sample rates (version 10): own bitrate table, half the sample rate.
+  const lsf = Buffer.from([0xff, 0xf5, 0xc4, 0]);
+  assert.deepEqual(audioFrameInfo('MP2', lsf), { format: 'MP2', layout: 'stereo', kbps: 128, hz: 24000 });
 });
 
 test('no frame header is made up from bytes that are not one', () => {
@@ -42,6 +51,8 @@ test('no frame header is made up from bytes that are not one', () => {
   assert.equal(audioFrameInfo('AC-3', Buffer.from([0x0b, 0x77, 0, 0, 0xff, 0x40, 0x40, 0])), null); // frmsizecod 63
   assert.equal(audioFrameInfo('MP2', Buffer.from([0xff, 0xfd, 0xf4, 0])), null); // bitrate index 15
   assert.equal(audioFrameInfo('MP2', Buffer.alloc(64, 0xff)), null);
+  assert.equal(audioFrameInfo('MP2', Buffer.from([0xff, 0xed, 0xc4, 0])), null); // version 01 is reserved
+  assert.equal(audioFrameInfo('MP2', Buffer.from([0xff, 0xe5, 0xc4, 0])), null); // MPEG-2.5 has no Layer II
   assert.equal(audioFrameInfo('H.264', ac3(0x1c, 0x40)), null);
 });
 
@@ -148,6 +159,11 @@ test('createFrameMeter reads a track again only after everyMs, so a change shows
   assert.equal(meter.result().audio[0].layout, '2.0');
   meter.scan(pes(257, ac3(0x1e, 0xe1), 368), 1500);
   assert.equal(meter.result().audio[0].layout, '5.1');
+  // Given the feed's PMT, a meter reads from the first packet without waiting for the next PMT.
+  const seeded = createFrameMeter(1000, createPmtScanner()(Buffer.concat([pat, pmt])));
+  assert.deepEqual(seeded.result().audio, [null, null]);
+  seeded.scan(pes(257, ac3(0x1c, 0x40), 368), 0);
+  assert.equal(seeded.result().audio[0].layout, '2.0');
   // Infinity: only the first header of each track (an HLS segment is measured once).
   const once = createFrameMeter(Infinity);
   once.scan(Buffer.concat([pat, pmt, pes(257, ac3(0x1c, 0x40), 368)]), 0);

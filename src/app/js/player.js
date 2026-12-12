@@ -277,6 +277,7 @@ video.addEventListener('timeupdate', () => {
   if (session.starting && session.starting.playingMs !== null && video.currentTime > attempt.runBase + 0.05) {
     session.starting.runningMs = Date.now() - session.starting.t0;
     session.starting = null;
+    onState('running');
     onTracks();
   }
 });
@@ -361,7 +362,8 @@ function selectAudio(i) {
 function measure() {
   const s = session;
   if (!s || !window.PalmServiceBridge) return Promise.reject(new Error('no relay'));
-  const i = activeIndex();
+  // Until the stream reports its tracks (right after a tune or a delivery switch) the chosen index stands.
+  const i = s.trackLangs.length ? activeIndex() : s.track;
   return relay
     .ready()
     .then(() => {
@@ -446,6 +448,8 @@ export const player = {
       trackInfo: null,
       langsFromPmt: true,
       videoCodec: null,
+      retries: 0,
+      lastRetry: null,
       filterFails: 0,
       filterGaveUp: false,
     });

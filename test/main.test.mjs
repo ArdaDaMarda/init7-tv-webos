@@ -378,6 +378,17 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   videoEl.emit('error');
   assert.equal(reconnectEl.classList.contains('hidden'), false, '2nd retry shows Reconnecting');
   assert.match(reconnectEl.textContent, /Reconnecting… \(attempt 2\)/);
+  // The hint stays over a first frame (`playing`) and goes once the clock moves.
+  t.mock.timers.tick(2000);
+  videoEl.emit('playing');
+  assert.equal(reconnectEl.classList.contains('hidden'), false, 'hint stays at the first frame');
+  videoEl.currentTime += 1;
+  videoEl.emit('timeupdate');
+  assert.equal(reconnectEl.classList.contains('hidden'), true, 'hint goes once the clock runs');
+  videoEl.emit('error');
+  t.mock.timers.tick(1000);
+  videoEl.emit('error');
+  assert.equal(reconnectEl.classList.contains('hidden'), false);
   globalThis.App.tune(fifty[1]);
   assert.equal(reconnectEl.classList.contains('hidden'), true, 'tuning clears Reconnecting');
 

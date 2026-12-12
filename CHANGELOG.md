@@ -3,6 +3,28 @@
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Stream info no longer says "no audio frame found" right after tuning or toggling Prefer multicast: until the stream
+  reports its tracks, the chosen track is measured.
+- The retry message ("HLS stream keeps failing — try Prefer multicast") stays until the picture moves, instead of
+  disappearing at the first frame of a stream that then freezes.
+- Toggling Prefer multicast also clears the retry count in Stream info, so it shows no retries from the other
+  transport.
+- MP2 frame headers with the reserved MPEG version or MPEG-2.5 are no longer read as MP2 (relay and `ts-info.py`).
+- `ts-info.py`: `--all` no longer prints a guessed `p`/`i` when the stream signals no scan, and an invalid E-AC-3
+  header no longer ends the search for the next one.
+
+### Changed
+
+- The relay reads Stream info's headers at most every 4 s per stream (was 1 s) and starts from the feed's PMT.
+
+### Removed
+
+- The unused `isRealLanguage` helper.
+
 ## [1.4.3] - 2026-12-12
 
 ### Added
@@ -11,8 +33,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Off (default) plays HLS where the channel has it. Changing it reloads the current channel and keeps the audio track.
 - `/hlsinfo?url=<playlist>`: track and codec info from a 64 KB `Range` probe of the newest HLS segment.
 - Stream info (TV only) shows what the stream itself carries, refreshed every 5 s while the page is open: the coded
-  size with scan and frame rate in the Video row ("1920×1080i50 · H.264", "960×1080i50") and the playing track's audio frames in a **Measured**
-  row ("AC-3 stereo · 48 kHz · 384 kbit/s"). Labels, the audio menu and the banner stay with the PMT.
+  size with scan and frame rate in the Video row ("1920×1080i50 · H.264", "960×1080i50") and the playing track's
+  audio frames in a **Measured** row ("AC-3 stereo · 48 kHz · 384 kbit/s"). Labels, the audio menu and the banner
+  stay with the PMT.
 - `/measure/<group>:<port>` and `/hlsmeasure?url=<playlist>`: the video's sequence header / SPS and each track's audio
   frame header, read from a playing multicast feed (never joins) or from the newest HLS segment.
 - An `H.264` badge on the banner, next to `HEVC`.

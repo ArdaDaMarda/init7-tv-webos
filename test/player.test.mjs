@@ -518,6 +518,8 @@ test('Prefer multicast plays HLS channels over multicast, is stored, and reloads
     // Nothing from the HLS stream is shown for the multicast one, not even while its info is loading.
     assert.equal(player.audioInfo(), null);
     assert.equal(player.streamInfo().videoCodec, null);
+    assert.equal(player.streamInfo().retries, 0);
+    assert.equal(player.streamInfo().lastRetry, null);
     fire('playing');
     await settle();
     await settle();
@@ -626,35 +628,50 @@ test('measure asks the transport that plays for the video and the playing trackâ
   const fetched = [];
   const mp2 = { format: 'MP2', layout: 'stereo', kbps: 256, hz: 48000 };
   const ac3 = { format: 'AC-3', layout: '2.0', kbps: 384, hz: 48000 };
-  const video = { codec: 'H.264', width: 1920, height: 1080, scan: 'interlaced', fps: 25 };
+  const vid = { codec: 'H.264', width: 1920, height: 1080, scan: 'interlaced', fps: 25 };
   infoResponse = (url) => {
     fetched.push(url);
-    return url.includes('measure') ? { video, audio: [mp2, ac3] } : { audio: null };
+    return url.includes('measure') ? { video: vid, audio: [mp2, ac3] } : { audio: null };
   };
+  try {
+    // Multicast: /measure. Before the stream reports its tracks the chosen index (0) stands.
+    const mc = { id: '233.50.230.40:5000', hls: null };
+    video.audioTracks = [];
+    player.play(mc);
+    await settle();
+    assert.deepEqual(await player.measure(), { video: vid, audio: mp2 });
+    assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/measure/233.50.230.40:5000');
+    // Second track: entry 2 of the PMT-ordered answer.
+    video.audioTracks = [{ language: 'deu' }, { language: 'eng' }];
+    fire('playing');
+    await settle();
+    player.selectAudio(1);
+    await settle();
+    fire('playing');
+    assert.deepEqual(await player.measure(), { video: vid, audio: ac3 });
 
-  // Multicast, second track: /measure, entry 2 of the PMT-ordered answer.
-  const mc = { id: '233.50.230.40:5000', hls: null };
-  player.play(mc);
-  await settle();
-  video.audioTracks = [{ language: 'deu' }, { language: 'eng' }];
-  fire('playing');
-  await settle();
-  player.selectAudio(1);
-  await settle();
-  fire('playing');
-  assert.deepEqual(await player.measure(), { video, audio: ac3 });
-  assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/measure/233.50.230.40:5000');
+    // HLS: /hlsmeasure for the playlist, never multicast.
+    const hls = { id: '233.50.230.41:5000', hls: 'https://api.tv.init7.net/ch41/index.m3u8' };
+    video.audioTracks = [{ language: 'deu' }, { language: 'eng' }];
+    player.play(hls);
+    fire('playing');
+    await settle();
+    assert.deepEqual(await player.measure(), { video: vid, audio: mp2 });
+    assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/hlsmeasure?url=' + encodeURIComponent(hls.hls));
 
-  // HLS: /hlsmeasure for the playlist, never multicast.
-  const hls = { id: '233.50.230.41:5000', hls: 'https://api.tv.init7.net/ch41/index.m3u8' };
-  player.play(hls);
-  video.audioTracks = [{ language: 'deu' }];
-  fire('playing');
-  await settle();
-  assert.deepEqual(await player.measure(), { video, audio: mp2 });
-  assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/hlsmeasure?url=' + encodeURIComponent(hls.hls));
+    // A delivery switch clears the track list; until the new stream reports it, the chosen track 2 is measured.
+    player.selectAudio(1);
+    await settle();
+    fire('playing');
+    player.setPreferMulticast(true);
+    await settle();
+    assert.deepEqual(await player.measure(), { video: vid, audio: ac3 });
+    assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/measure/233.50.230.41:5000');
 
-  // No answer from the relay: rejected, so Stream info shows nothing measured.
-  infoResponse = () => ({ audio: null, error: 'not playing' });
-  await assert.rejects(player.measure(), /not playing/);
+    // No answer from the relay: rejected, so Stream info shows nothing measured.
+    infoResponse = () => ({ audio: null, error: 'not playing' });
+    await assert.rejects(player.measure(), /not playing/);
+  } finally {
+    player.setPreferMulticast(false);
+  }
 });
