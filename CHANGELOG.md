@@ -5,28 +5,6 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [1.4.4] - 2026-12-12
 
-### Fixed
-
-- Stream info no longer says "no audio frame found" right after tuning or toggling Prefer multicast: until the stream
-  reports its tracks, the chosen track is measured.
-- The retry message ("HLS stream keeps failing — try Prefer multicast") stays until the picture moves, instead of
-  disappearing at the first frame of a stream that then freezes.
-- Toggling Prefer multicast also clears the retry count in Stream info, so it shows no retries from the other
-  transport.
-- MP2 frame headers with the reserved MPEG version or MPEG-2.5 are no longer read as MP2 (relay and `ts-info.py`).
-- `ts-info.py`: `--all` no longer prints a guessed `p`/`i` when the stream signals no scan, and an invalid E-AC-3
-  header no longer ends the search for the next one.
-
-### Changed
-
-- The relay reads Stream info's headers at most every 4 s per stream (was 1 s) and starts from the feed's PMT.
-
-### Removed
-
-- The unused `isRealLanguage` helper.
-
-## [1.4.3] - 2026-12-12
-
 ### Added
 
 - **Prefer multicast** in the ▶ menu (TV only, kept across restarts): every channel plays multicast through the relay.
@@ -37,8 +15,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
   audio frames in a **Measured** row ("AC-3 stereo · 48 kHz · 384 kbit/s"). Labels, the audio menu and the banner
   stay with the PMT.
 - `/measure/<group>:<port>` and `/hlsmeasure?url=<playlist>`: the video's sequence header / SPS and each track's audio
-  frame header, read from a playing multicast feed (never joins) or from the newest HLS segment.
+  frame header, read from a playing multicast feed (never joins; each stream at most every 4 s) or from the newest
+  HLS segment.
 - An `H.264` badge on the banner, next to `HEVC`.
+- `tools/ts-info.py`: audio and video info of one, several or all channels from multicast, with the same parsing
+  rules as the relay, plus what the frames carry (layout, bitrate, scan, frame rate), teletext/DVB subtitles, HbbTV
+  and SCTE-35; `--compare` decodes the tracks to tell whether two of them carry the same audio.
 
 ### Changed
 
@@ -46,26 +28,23 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `/hlsinfo` for HLS), so HLS mode never joins multicast. On HLS, audio description and clean audio are no longer
   marked and "5.1" isn't shown: Init7's HLS PMT drops those descriptors and gives audio-description tracks a plain
   language (SRF 1's `nar` becomes `deu`). Documented in [API notes](docs/API.md#hls-pmt).
-- After switching **Prefer multicast** with a non-default audio track, the track list comes from the new transport's
-  PMT; nothing shown (track names, marks, codec) carries over from the other transport.
+- After switching **Prefer multicast**, nothing shown (track names, marks, codec, retry count) carries over from the
+  other transport; with a non-default audio track the track list comes from the new transport's PMT.
 - The PMT parser reports only what is sent: no purpose from `NAR`/`qad` codes (the label still reads "Audio
   description" from the code), no "clean audio" for the user-defined classification `0x17`, and AC-3
   `component_type` `0x00` is read as mono instead of unknown. No label changes on today's channels.
 - The stall watchdog waits 12 s on every stream (HLS used 6 – 9 s).
-- `tools/ts-info.py` reads the HEVC scan from its source flags (it showed every HEVC stream as progressive) and the
-  HEVC frame rate from the VPS, and its E-AC-3 sample rate is right at half rates.
 - A stream counts as recovered only after 10 s of playback, not at its first frame, so a stream that freezes right
   after starting now backs off (1, 2, 4 … 15 s) and shows its attempt count instead of reloading every 13 s silently.
 - Status messages name the cause: "HLS stream keeps failing — try Prefer multicast" (from the 2nd retry, TV only),
   the IGMP hint adds "or turn off Prefer multicast" on channels that also have HLS, and a relay service that didn't
-  start says so.
+  start says so. A message stays until the picture moves, also over the frozen first frame of a stalled stream.
 - The audio fallback toast names the tracks ("English not available on this stream, playing Deutsch").
 - Stream info shows the retries on the current channel and the reason and time of the last one.
 
 ### Removed
 
 - The audio-track badge on the banner (e.g. "English", "Deutsch · Audio description"); the ▶ menu shows the track.
-
 - The automatic HLS → multicast fallback (30 min) and its toast. A broken HLS stream keeps retrying HLS; switch
   **Prefer multicast** on instead.
 - `/info?hls=<url>`: `/info` no longer falls back to the HLS probe.
