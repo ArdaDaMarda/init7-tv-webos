@@ -3,6 +3,50 @@
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Prefer multicast** in the ▶ menu (TV only, kept across restarts): every channel plays multicast through the relay.
+  Off (default) plays HLS where the channel has it. Changing it reloads the current channel and keeps the audio track.
+- `/hlsinfo?url=<playlist>`: track and codec info from a 64 KB `Range` probe of the newest HLS segment.
+- Stream info (TV only) shows what the stream itself carries, refreshed every 5 s while the page is open: the coded
+  size with scan and frame rate in the Video row ("1920×1080i50 · H.264", "960×1080i50") and the playing track's audio frames in a **Measured**
+  row ("AC-3 stereo · 48 kHz · 384 kbit/s"). Labels, the audio menu and the banner stay with the PMT.
+- `/measure/<group>:<port>` and `/hlsmeasure?url=<playlist>`: the video's sequence header / SPS and each track's audio
+  frame header, read from a playing multicast feed (never joins) or from the newest HLS segment.
+- An `H.264` badge on the banner, next to `HEVC`.
+
+### Changed
+
+- HLS and multicast are fully separate: track labels come from the transport that plays (`/info` for multicast,
+  `/hlsinfo` for HLS), so HLS mode never joins multicast. On HLS, audio description and clean audio are no longer
+  marked and "5.1" isn't shown: Init7's HLS PMT drops those descriptors and gives audio-description tracks a plain
+  language (SRF 1's `nar` becomes `deu`). Documented in [API notes](docs/API.md#hls-pmt).
+- After switching **Prefer multicast** with a non-default audio track, the track list comes from the new transport's
+  PMT; nothing shown (track names, marks, codec) carries over from the other transport.
+- The PMT parser reports only what is sent: no purpose from `NAR`/`qad` codes (the label still reads "Audio
+  description" from the code), no "clean audio" for the user-defined classification `0x17`, and AC-3
+  `component_type` `0x00` is read as mono instead of unknown. No label changes on today's channels.
+- The stall watchdog waits 12 s on every stream (HLS used 6 – 9 s).
+- `tools/ts-info.py` reads the HEVC scan from its source flags (it showed every HEVC stream as progressive) and the
+  HEVC frame rate from the VPS, and its E-AC-3 sample rate is right at half rates.
+- A stream counts as recovered only after 10 s of playback, not at its first frame, so a stream that freezes right
+  after starting now backs off (1, 2, 4 … 15 s) and shows its attempt count instead of reloading every 13 s silently.
+- Status messages name the cause: "HLS stream keeps failing — try Prefer multicast" (from the 2nd retry, TV only),
+  the IGMP hint adds "or turn off Prefer multicast" on channels that also have HLS, and a relay service that didn't
+  start says so.
+- The audio fallback toast names the tracks ("English not available on this stream, playing Deutsch").
+- Stream info shows the retries on the current channel and the reason and time of the last one.
+
+### Removed
+
+- The audio-track badge on the banner (e.g. "English", "Deutsch · Audio description"); the ▶ menu shows the track.
+
+- The automatic HLS → multicast fallback (30 min) and its toast. A broken HLS stream keeps retrying HLS; switch
+  **Prefer multicast** on instead.
+- `/info?hls=<url>`: `/info` no longer falls back to the HLS probe.
+
 ## [1.4.2] - 2026-12-08
 
 ### Changed

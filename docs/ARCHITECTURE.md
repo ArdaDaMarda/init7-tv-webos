@@ -3,11 +3,13 @@
 ```
                     ┌────────────────────────── LG TV (webOS) ──────────────────────────┐
  api.tv.init7.net ──┤ web app (src/app, bundled)                                        │
-  channels, EPG,    │   ├─ HLS channel, default audio ─► <video> (native media pipeline)│
-  HLS playlists     │   ├─ multicast channel ─► http://127.0.0.1:8077/udp/<group>:<port>│
-                    │   ├─ other audio track ─► …/hls?track=<n>&url=<playlist>  (HLS)   │
+  channels, EPG,    │   ├─ HLS (Prefer multicast off) ─► <video> (native pipeline)      │
+  HLS playlists     │   ├─ multicast ─► http://127.0.0.1:8077/udp/<group>:<port>        │
+                    │   │   (multicast-only channels; every channel with it on)         │
+                    │   ├─ other audio track ─► …/hls?track=<n>&url=<playlist>          │
                     │   │                        …/udp/<group>:<port>?track=<n>         │
-                    │   └─ PMT info ──────────► …/info/<group>:<port>[?hls=<url>]       │
+                    │   └─ PMT info ──────────► …/hlsinfo?url=<playlist>                │
+                    │                            …/info/<group>:<port>                  │
                     │                                   │                               │
  api.init7.net ─────┤                     relay service (src/service, Node.js)          │
   tvchannels.m3u    │                joins the multicast group, serves/filters MPEG-TS; │
@@ -17,7 +19,10 @@
                                                   Init7 multicast 233.50.230.x:5000
 ```
 
-The reasons behind each part are in [Decisions & findings](DECISIONS.md).
+Each channel plays over one transport, and its audio switch and PMT info use the same one: `/hls` and `/hlsinfo` for
+HLS, `/udp` and `/info` for multicast. Nothing falls back from one to the other
+([delivery mode](DECISIONS.md#delivery-mode)). The reasons behind each part are in
+[Decisions & findings](DECISIONS.md).
 
 ## App (`src/app/js`)
 
@@ -30,30 +35,37 @@ The reasons behind each part are in [Decisions & findings](DECISIONS.md).
 - **EPG** (`epg.js`): all channels in 6-hour blocks, loaded around "now" and wherever the guide scrolls, reloaded
   after 3 h.
 - **Playback** (`player.js`, `player-state.js`): `player-state.js` holds the pure state (a session per channel, an
-  attempt per attached stream), URL selector and failure escalation rule; `player.js` wires `<video>` events and timers. HLS goes straight to `<video>`, multicast
-  through the relay with `bufferingMinTime: 0`. A watchdog reloads stalled streams with backoff; if HLS stalls
-  (~6 – 9 s) or errors twice, it falls back to multicast for 30 min (cleared on manual reload or if multicast fails to
-  start). On multicast-only channels with 0 UDP packets after 6 s, the app shows an IGMP router hint under the spinner.
-  `App.startLog` records the timing of every start.
+  attempt per attached stream), URL selector and failure escalation rule; `player.js` wires `<video>` events and
+  timers. HLS goes straight to `<video>`, multicast through the relay with `bufferingMinTime: 0`. The transport is the
+  user's choice (**Prefer multicast**, stored in `settings.js`) and never changes by itself: a watchdog reloads stalled
+  streams (12 s) with backoff on the same transport; the failure count resets only after 10 s of playback. The status
+  line under the spinner (`status-text.js`) names the cause (IGMP, relay service, repeated HLS failures) and points to
+  **Prefer multicast** where the other transport exists. `App.startLog` records the timing of every start.
 - **Audio** (`player.js`, `tracks.js`): another track always reloads through the relay by track index (`/hls?track=<n>`
-  or `/udp/<group>:<port>?track=<n>`). After two failed starts the player falls back to the default track. `/info` feeds
-  display metadata (video codec, broadcaster labels, audio-description skip), cached 30 min (5 min for HLS fallback).
+  or `/udp/<group>:<port>?track=<n>`). After two failed starts the player falls back to the default track. `/info`
+  (multicast) or `/hlsinfo` (HLS delivery) feeds display metadata (video codec, broadcaster labels, audio-description
+  skip), cached 30 min per source.
 - **UI:** each overlay (`banner`, `chlist`, `guide`, `menu`) has `show/hide/visible/onKey`; `main.js` routes keys and
   overlays call `actions.*` so modules have no cycles. `chlist.js` virtualizes rows; `guide.js` adds a filter/day
   toolbar and resizes `<video>` for picture-in-picture (`body.guide-open`); `menu.js` holds the audio and stream-info
-  submenus.
+  submenus. Stream info asks `/measure` or `/hlsmeasure` (`player.measure()`) on opening and every 5 s for the
+  size, scan and frame rate ("1920×1080i50") and the playing track's audio frames (`measure-text.js` names them).
 
 ## Relay (`src/service`)
 
 The app keeps a Luna subscription to `<appId>.relay/start` open, which starts the HTTP server and keeps the service
-alive. Pure helpers (PMT parsing, CRC-32, audio filter, stream buffer) are in `relay-core.js`.
+alive. Pure helpers (PMT parsing, CRC-32, audio filter, stream buffer, video and audio headers) are in
+`relay-core.js`.
 
 | Endpoint | Returns |
 |---|---|
 | `/udp/<group>:<port>` | The multicast stream, starting with a burst of the last 6 s |
 | `/udp/<group>:<port>?track=<n>` | The same with only audio track n (PMT rewritten; `502` if missing) |
 | `/hls?track=<n>&url=<playlist>` | An HLS channel as one endless MPEG-TS stream with only track n |
-| `/info/<group>:<port>[?hls=<url>]` | Video codec and audio tracks from the running feed's cached PMT, else a brief multicast join (falling back to a 64 KB HLS `Range` probe), as JSON |
+| `/info/<group>:<port>` | Video codec and audio tracks from the running feed's cached PMT, else a brief multicast join, as JSON |
+| `/hlsinfo?url=<playlist>` | The same from a 64 KB `Range` probe of the newest HLS segment (`source: 'hls'`, no PIDs); never joins multicast |
+| `/measure/<group>:<port>` | What a playing channel's stream carries: `video` (`{ codec, width, height, scan, fps }` from the sequence header / SPS) and `audio` (`{ format, layout, kbps, hz }` per track, PMT order); never joins |
+| `/hlsmeasure?url=<playlist>` | The same from the newest HLS segment (`Range`, until every stream has been read, ≤ 2 MB) |
 | `/stats` | Counters, joined channels and the last 30 requests |
 
 ## Build

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { fetchPmtInfo, labelText, matchesPlayer, trackLabel } from '../src/app/js/tracks.js';
+import { cachedPmtInfo, fetchPmtInfo, labelText, matchesPlayer, trackLabel } from '../src/app/js/tracks.js';
 
 const require = createRequire(import.meta.url);
 const { createPmtScanner, parsePmt, crc32, createAudioFilter } = require('../src/service/relay-core.js');
@@ -297,7 +297,7 @@ test('special codes (mis, qks, mul) match the remuxed "de" and show the real lan
   assert.equal(labelText(trackLabel('mul', { lang: 'mul', purpose: 'clear' })), 'Multilingual · Clean audio');
 });
 
-test('0x7f supplementary language wins over 0x0a regardless of descriptor order, and 0x17 maps to clear', () => {
+test('0x7f supplementary language wins over 0x0a regardless of descriptor order; user-defined 0x17 is not guessed', () => {
   // ARD/arte D order: 0x7f (real language "deu") appears BEFORE 0x0a (legacy "mis" / "qks" / "mul").
   const ardLike = Buffer.concat([
     packet(0, pat),
@@ -315,21 +315,23 @@ test('0x7f supplementary language wins over 0x0a regardless of descriptor order,
     [
       [274, 'deu', 'description'],
       [275, 'deu', 'clear'],
-      [276, 'deu', 'clear'],
+      [276, 'deu', null],
     ],
   );
 });
 
-test('AC-3 placeholder component_type 0x00 is not misread as mono, and NAR infers description without duplicate label', () => {
+test('AC-3 component_type 0x00 is read as sent (mono), and NAR stays a language code that the app names', () => {
   const sample = Buffer.concat([
     packet(0, pat),
     packet(0x100, pmt([es(0x06, 987, [ac3(0x00), iso639('deu')]), es(0x03, 914, [iso639('NAR', 0)])])),
   ]);
   const [pro7Ac3, bbcNar] = parsePmt(sample).audio;
   assert.equal(pro7Ac3.codec, 'AC-3');
-  assert.equal(pro7Ac3.channels, null);
+  assert.equal(pro7Ac3.channels, 'mono'); // as sent; the app shows only "5.1"
+  assert.equal(pro7Ac3.purpose, null);
+  assert.equal(trackLabel('deu', pro7Ac3).codec, 'Dolby Digital');
   assert.equal(bbcNar.lang, 'NAR');
-  assert.equal(bbcNar.purpose, 'description');
+  assert.equal(bbcNar.purpose, null); // no descriptor says so; the label comes from the code
   // trackLabel must not emit "Audio description · Audio description" when name is already "Audio description".
   assert.deepEqual(trackLabel('NAR', bbcNar), { name: 'Audio description', purpose: '', codec: 'MP2' });
   assert.equal(labelText(trackLabel('NAR', bbcNar)), 'Audio description');
@@ -359,7 +361,7 @@ test('sameLang does not false-match unrelated 3-letter codes sharing a 2-letter 
   assert.ok(matchesPlayer([{ lang: 'deu' }], ['de']));
 });
 
-test('fetchPmtInfo negatively caches null /info responses to avoid repeated UDP timeouts', async (t) => {
+test('fetchPmtInfo caches per source (/info or /hlsinfo) and negatively caches failures', async (t) => {
   t.mock.timers.enable({ apis: ['Date'] });
   const prevWindow = globalThis.window;
   const prevBridge = globalThis.PalmServiceBridge;
@@ -383,22 +385,38 @@ test('fetchPmtInfo negatively caches null /info responses to avoid repeated UDP 
     assert.equal(await fetchPmtInfo('233.50.230.250:5000'), null);
     assert.equal(calls, 2, 'retries after FAIL_TTL expires');
 
-    // HLS-sourced /info passes ?hls=... and expires after 5 min (shorter than 30 min multicast TTL).
-    let lastUrl = '';
+    // HLS delivery reads /hlsinfo, cached apart from the multicast info of the same channel; both keep 30 min.
+    const urls = [];
     globalThis.fetch = async (url) => {
       calls++;
-      lastUrl = url;
-      return { json: async () => ({ video: { pid: 256, codec: 'HEVC' }, audio: [], source: 'hls' }) };
+      urls.push(url);
+      const source = url.includes('/hlsinfo?') ? 'hls' : undefined;
+      return { json: async () => ({ video: { pid: 256, codec: source ? 'HEVC' : 'H.264' }, audio: [], source }) };
     };
-    const hlsInfo = await fetchPmtInfo('233.50.230.251:5000', 'https://api.tv.init7.net/live?c=1');
+    const hlsUrl = 'https://api.tv.init7.net/live?c=1';
+    const hlsInfo = await fetchPmtInfo('233.50.230.251:5000', hlsUrl);
     assert.equal(hlsInfo.video.codec, 'HEVC');
-    assert.match(lastUrl, /\?hls=https%3A%2F%2Fapi\.tv\.init7\.net/);
+    assert.equal(hlsInfo.source, 'hls');
+    assert.deepEqual(urls, ['http://127.0.0.1:8077/hlsinfo?url=' + encodeURIComponent(hlsUrl)]);
+    assert.equal(cachedPmtInfo('233.50.230.251:5000', hlsUrl).video.codec, 'HEVC');
+    assert.equal(cachedPmtInfo('233.50.230.251:5000'), null, 'multicast info is not taken from HLS');
+    const mcInfo = await fetchPmtInfo('233.50.230.251:5000');
+    assert.equal(mcInfo.video.codec, 'H.264');
+    assert.equal(mcInfo.source, 'mc');
+    assert.equal(urls[1], 'http://127.0.0.1:8077/info/233.50.230.251:5000');
     const callsAfterFirst = calls;
-    await fetchPmtInfo('233.50.230.251:5000', 'https://api.tv.init7.net/live?c=1');
-    assert.equal(calls, callsAfterFirst, 'cached within 5 min HLS_INFO_TTL');
-    t.mock.timers.tick(5 * 60000 + 1);
-    await fetchPmtInfo('233.50.230.251:5000', 'https://api.tv.init7.net/live?c=1');
-    assert.equal(calls, callsAfterFirst + 1, 're-queries multicast after 5 min HLS_INFO_TTL');
+    t.mock.timers.tick(29 * 60000);
+    await fetchPmtInfo('233.50.230.251:5000', hlsUrl);
+    await fetchPmtInfo('233.50.230.251:5000');
+    assert.equal(calls, callsAfterFirst, 'both cached within 30 min');
+    t.mock.timers.tick(60000 + 1);
+    await fetchPmtInfo('233.50.230.251:5000', hlsUrl);
+    assert.equal(calls, callsAfterFirst + 1, 're-reads the playlist after 30 min');
+
+    // Concurrent callers share one request.
+    const shared = await Promise.all([fetchPmtInfo('233.50.230.252:5000'), fetchPmtInfo('233.50.230.252:5000')]);
+    assert.equal(calls, callsAfterFirst + 2);
+    assert.equal(shared[0], shared[1]);
   } finally {
     globalThis.window = prevWindow;
     globalThis.PalmServiceBridge = prevBridge;

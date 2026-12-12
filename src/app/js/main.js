@@ -11,6 +11,7 @@ import { menu } from './menu.js';
 import { player } from './player.js';
 import { relay } from './relay.js';
 import { settings } from './settings.js';
+import { retryText } from './status-text.js';
 import { KEY as K, KEY_ALIASES } from './util.js';
 
 const toastEl = document.getElementById('toast');
@@ -59,25 +60,19 @@ const status = {
 
 player.onState = (s, detail) => {
   clearTimeout(spinnerTimer);
+  const text = s === 'no-multicast' ? retryText({ ...detail, noMulticast: true }) : s === 'retry' && retryText(detail);
   if (s === 'playing') {
     spinnerEl.classList.add('hidden');
     reconnectEl.classList.add('hidden');
     banner.refresh();
-  } else if (s === 'fallback') {
+  } else if (s === 'no-multicast' || (s === 'retry' && detail.noMulticast)) {
     spinnerEl.classList.remove('hidden');
-    reconnectEl.textContent =
-      detail && detail.reason === 'stalled'
-        ? 'HLS stream stalled — switching to multicast…'
-        : 'HLS stream failed — switching to multicast…';
-    reconnectEl.classList.remove('hidden');
-  } else if (s === 'no-multicast' || (s === 'retry' && detail && detail.noMulticast)) {
-    spinnerEl.classList.remove('hidden');
-    reconnectEl.textContent = 'No multicast stream received — check router IGMP settings';
+    reconnectEl.textContent = text;
     reconnectEl.classList.remove('hidden');
   } else {
     spinnerTimer = setTimeout(() => spinnerEl.classList.remove('hidden'), 1200);
-    if (s === 'retry' && detail && detail.retries >= 2) {
-      reconnectEl.textContent = `Reconnecting… (attempt ${detail.retries})`;
+    if (text) {
+      reconnectEl.textContent = text;
       reconnectEl.classList.remove('hidden');
     } else {
       reconnectEl.classList.add('hidden');

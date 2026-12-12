@@ -12,7 +12,10 @@ are `runningMs` (until playback moves; first frame arrives ~0.6 s on HLS).
 | Audio switch on HLS channels (`/hls`) | ✅ ~1.4 – 1.6 s HD, ~2 – 2.6 s Full HD, in sync |
 | Full HD SRG channels | ✅ 1080p HEVC, start in ~1.5 – 1.8 s |
 | Guide, banner, channel list, options menu, stream info, favourites, details | ✅ |
-| HLS → Multicast fallback, audio fallback to track 0, segment retry, 15 s API timeout | ⚠️ Unit tests only, not provoked on a TV |
+| **Prefer multicast** toggle (HLS ↔ multicast, kept across restarts) | ⚠️ Unit tests only, not yet checked on a TV |
+| Stream info size with scan ("1920×1080i50") and **Measured** audio row | ⚠️ Unit tests and the relay on live streams, not yet on a TV |
+| Banner without audio badge, with `H.264` badge | ⚠️ Unit tests only, not yet checked on a TV |
+| Audio fallback to track 0, segment retry, 15 s API timeout | ⚠️ Unit tests only, not provoked on a TV |
 | Guide reload every 3 h | ⚠️ Unit tests only, not watched over days |
 | Older webOS versions / other models | ❓ Untested |
 
@@ -23,7 +26,14 @@ are `runningMs` (until playback moves; first frame arrives ~0.6 s on HLS).
       recurs, capture `App.startLog` and `/stats`.
 - [ ] Provoke a network retry (unplug network ~10 s): player stays empty for the retry delay, then recovers.
 - [ ] Guide follows schedule changes over a day.
-- [ ] Provoke HLS → Multicast fallback on a broken HLS stream, audio fallback to track 0, and segment retry.
+- [ ] **Prefer multicast:** toggle both ways on an HLS channel with a non-default track (track kept, labels from the
+      new transport); in HLS mode `/stats` shows no feed for the channel; the setting survives an app restart.
+- [ ] Provoke audio fallback to track 0 and segment retry.
+- [ ] **Status messages:** a frozen HLS stream backs off and shows "HLS stream keeps failing — try Prefer multicast";
+      the longer IGMP hint fits on one line (and wraps with the guide open); Stream info shows the retries.
+- [ ] **Measured values:** Stream info shows "measuring…", then e.g. "1920×1080i50 · H.264" and "AC-3 stereo ·
+      48 kHz · 384 kbit/s" for the playing track on HLS and multicast, also after an audio switch; the rows fit;
+      playback doesn't stutter while it measures.
 
 ## Ideas
 
@@ -37,9 +47,14 @@ are `runningMs` (until playback moves; first frame arrives ~0.6 s on HLS).
 
 ### Playback & features
 
-- [ ] **Optional "Multicast only" mode** for live-edge DVB even when HLS is healthy.
 - [ ] **Subtitles:** check whether webOS exposes DVB subtitles or teletext natively (`video.textTracks`) before
-      considering relay decoding.
+      considering relay decoding. Multicast only: Init7's HLS has [neither](API.md#hls-pmt).
+- [ ] **Tell duplicate languages apart on HLS:** an audio-description track shows as a second "Deutsch" there
+      ([HLS PMT](API.md#hls-pmt)); number same-name tracks ("Deutsch 2") instead of guessing.
+- [ ] **"5.1" label from the audio frames:** the PMT's AC-3 layout is missing or wrong on 44 of 150 tracks (Puls 8
+      says mono), and HLS never has it. The frames are read already, for Stream info only
+      ([measured audio](DECISIONS.md#measured-audio)); error correction of labels or a layout badge is later, or never;
+      see [findings](DECISIONS.md#pmt-labels).
 - [ ] **Replay** for accounts with a replay entitlement ([API notes](API.md#replay)); needs a tester with Replay.
 
 ### Maintenance & distribution
@@ -47,4 +62,4 @@ are `runningMs` (until playback moves; first frame arrives ~0.6 s on HLS).
 - [ ] **Relay clean-ups:** follow HLS playlists by `#EXT-X-MEDIA-SEQUENCE` and cap concurrent relay clients.
 - [ ] **Mock mode** with recorded API responses for CI.
 - [ ] **Distribution:** publish to the Homebrew Channel repository, track bigger items as GitHub issues, and let Init7
-      know.
+      know, including that their HLS remux drops the audio descriptors and teletext ([details](API.md#hls-pmt)).

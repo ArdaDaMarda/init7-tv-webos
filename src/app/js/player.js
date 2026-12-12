@@ -7,12 +7,12 @@ import {
   buildStreamUrl,
   createAttempt,
   createSession,
-  HLS_FALLBACK_MS,
-  isMulticast,
   nextAfterFailure,
   selectStream,
+  STABLE_PLAY_S,
 } from './player-state.js';
 import { relay } from './relay.js';
+import { settings } from './settings.js';
 import { cachedPmtInfo, fetchPmtInfo, labelText, matchesPlayer, trackLabel } from './tracks.js';
 
 const video = document.getElementById('video');
@@ -26,7 +26,6 @@ const RELAY_OPTION = { option: { bufferControl: { userBufferCtrl: true, bufferin
 const relayType = () =>
   window.PalmServiceBridge ? MP2T + ';mediaOption=' + encodeURIComponent(JSON.stringify(RELAY_OPTION)) : MP2T;
 
-const hlsFallback = new Map(); // channel id -> timestamp until which broken HLS is bypassed for multicast
 const startLog = [];
 let session = null; // per channel, replaced on every tune
 let attempt = createAttempt(); // per attached stream, replaced on every attach
@@ -36,14 +35,19 @@ let loadGen = 0;
 let onState = () => {};
 let onTracks = () => {};
 
-function hasActiveFallback(ch) {
-  if (!ch || !ch.hls || !window.PalmServiceBridge || !isMulticast(streamId(ch))) return false;
-  const exp = hlsFallback.get(ch.id);
-  if (!exp) return false;
-  if (Date.now() < exp) return true;
-  hlsFallback.delete(ch.id);
-  return false;
-}
+// "Prefer multicast" (menu): every channel plays multicast instead of HLS. Kept across restarts.
+const PREFER_MULTICAST = 'preferMulticast';
+const preferMulticast = () => !!settings.get(PREFER_MULTICAST, false);
+
+// The HLS playlist to read track info from when the current stream comes over HLS, else null (multicast).
+const infoHls = (s) => (s.via === 'hls' || s.via === 'relay-hls' ? s.ch.hls : null);
+
+// What the status messages need to point at the right remedy (main.js): the transport that failed, and
+// whether the other one exists for this channel (only on the TV, where the toggle is offered).
+const retryContext = (s) => ({
+  transport: infoHls(s) ? 'hls' : 'multicast',
+  otherTransport: !!(s.ch.hls && window.PalmServiceBridge),
+});
 
 // Start timings for diagnosing slow starts, read over the web inspector as App.startLog: when a start
 // was asked for (t0), and how long until the stream was attached, until `playing` fired and until the
@@ -76,7 +80,7 @@ function checkNoPackets(s) {
       const feed = feeds.find((f) => f.channel === streamId(s.ch));
       if ((feed && feed.packets === 0) || (!feed && /^addMembership:/.test((st && st.lastError) || ''))) {
         s.noMulticast = true;
-        onState('no-multicast');
+        onState('no-multicast', retryContext(s));
       }
     })
     .catch(() => {});
@@ -121,7 +125,11 @@ function load() {
   const s = session;
   if (!s) return;
   const gen = ++loadGen;
-  const plan = selectStream(s, { hasBridge: !!window.PalmServiceBridge, stream: streamId(s.ch) });
+  const plan = selectStream(s, {
+    hasBridge: !!window.PalmServiceBridge,
+    stream: streamId(s.ch),
+    preferMulticast: preferMulticast(),
+  });
   s.filtered = plan.filtered;
   if (plan.kind === 'hls') {
     attach(plan.url, 'application/vnd.apple.mpegurl', plan.via);
@@ -145,7 +153,7 @@ function load() {
 function play(ch, kind) {
   const tune = !session || session.ch !== ch;
   if (tune) {
-    session = createSession(ch, hasActiveFallback(ch));
+    session = createSession(ch);
   } else {
     session.failures = 0;
     session.noMulticast = false;
@@ -157,30 +165,25 @@ function play(ch, kind) {
 
 function scheduleRetry(reason) {
   if (!session || retryTimer) return;
-  const step = nextAfterFailure(session, attempt, reason, {
-    hasBridge: !!window.PalmServiceBridge,
-    canMulticast: isMulticast(streamId(session.ch)),
-  });
+  const step = nextAfterFailure(session, attempt);
+  const gaveUp = 'gaveUpTrack' in step ? trackName(step.gaveUpTrack) : null;
   Object.assign(session, step.patch);
-  if (step.evictFallback) hlsFallback.delete(session.ch.id);
-  if (step.toast) actions.toast(step.toast);
-  if ('track' in step.patch) onTracks(); // the active track changed: refresh the menu and banner
-
-  if (step.action === 'fallback') {
-    console.warn('[init7tv] HLS ' + reason + ', switching to multicast');
-    attach(null);
-    onState('fallback', { reason });
-    retryTimer = setTimeout(() => {
-      logStart('fallback');
-      load();
-    }, step.delay);
-    return;
+  session.retries++;
+  session.lastRetry = { reason, time: Date.now() };
+  if ('gaveUpTrack' in step) {
+    const now = trackName(0);
+    actions.toast(
+      gaveUp && now
+        ? `${gaveUp} not available on this stream, playing ${now}`
+        : 'Audio track not available, playing the default track',
+    );
   }
+  if ('track' in step.patch) onTracks(); // the active track changed: refresh the menu and banner
 
   console.warn('[init7tv] playback ' + reason + ', retry in ' + step.delay + ' ms');
   // Empty the player for the whole delay (at least 1 s), not just between two loads (see DECISIONS.md).
   attach(null);
-  onState('retry', { retries: session.failures, reason, noMulticast: session.noMulticast });
+  onState('retry', { retries: session.failures, reason, noMulticast: session.noMulticast, ...retryContext(session) });
   retryTimer = setTimeout(() => {
     logStart('retry');
     load();
@@ -200,6 +203,8 @@ function applyNativeTrack(i) {
 
 const activeIndex = () => (session ? Math.min(session.track, session.trackLangs.length - 1) : 0);
 const labelOf = (i) => trackLabel(session.trackLangs[i], session.trackInfo && session.trackInfo[i]);
+// Display name of track `i` for messages, or null if the stream reported no such track.
+const trackName = (i) => (session && i < session.trackLangs.length ? labelText(labelOf(i)) : null);
 
 function audioInfo() {
   if (!session || !session.trackLangs.length) return null;
@@ -226,22 +231,36 @@ function initialTrack(s) {
   return 0;
 }
 
+// Applies PMT info of the transport that plays. Returns whether anything shown changed. With `replace`, a
+// matching track list replaces the current one (fresh lookup); otherwise it only fills in what is missing.
+// Everything shown about the tracks comes from the stream that plays: when its own track list is unknown
+// (a single-track stream right after a delivery change), it is taken from the same transport's PMT.
+function applyInfo(s, info, replace) {
+  if (!info) return false;
+  let changed = false;
+  const codec = (info.video && info.video.codec) || null;
+  if (codec && codec !== s.videoCodec && (replace || !s.videoCodec)) {
+    s.videoCodec = codec;
+    changed = true;
+  }
+  if (s.langsFromPmt && info.audio && info.audio.length) {
+    s.trackLangs = info.audio.map((t) => t.lang);
+    s.trackInfo = info.audio;
+    s.langsFromPmt = false;
+    return true;
+  }
+  if ((replace || !s.trackInfo) && matchesPlayer(info.audio, s.trackLangs)) {
+    s.trackInfo = info.audio;
+    changed = true;
+  }
+  return changed;
+}
+
 // Fetches PMT metadata (video codec and audio track labels/descriptors) for display.
 function loadTrackInfo(s) {
-  fetchPmtInfo(streamId(s.ch), s.ch.hls).then(
+  fetchPmtInfo(streamId(s.ch), infoHls(s)).then(
     (info) => {
-      if (session !== s) return;
-      let changed = false;
-      const codec = (info && info.video && info.video.codec) || null;
-      if (codec && codec !== s.videoCodec) {
-        s.videoCodec = codec;
-        changed = true;
-      }
-      if (info && matchesPlayer(info.audio, s.trackLangs)) {
-        s.trackInfo = info.audio;
-        changed = true;
-      }
-      if (changed) onTracks();
+      if (session === s && applyInfo(s, info, true)) onTracks();
     },
     (e) => {
       console.warn('[init7tv] track info unavailable', e);
@@ -251,14 +270,13 @@ function loadTrackInfo(s) {
 
 video.addEventListener('timeupdate', () => {
   if (!session) return;
+  if (!attempt.stable && attempt.playBase !== null && video.currentTime - attempt.playBase >= STABLE_PLAY_S) {
+    attempt.stable = true;
+    session.failures = 0;
+  }
   if (session.starting && session.starting.playingMs !== null && video.currentTime > attempt.runBase + 0.05) {
     session.starting.runningMs = Date.now() - session.starting.t0;
     session.starting = null;
-    if (session.fallback === 'trying') {
-      session.fallback = 'active';
-      hlsFallback.set(session.ch.id, Date.now() + HLS_FALLBACK_MS);
-      actions.toast('Switched to multicast for 30 min', 3500);
-    }
     onTracks();
   }
 });
@@ -274,7 +292,7 @@ video.addEventListener('playing', () => {
     s.starting.playingMs = Date.now() - s.starting.t0;
     attempt.runBase = video.currentTime;
   }
-  s.failures = 0;
+  if (attempt.playBase === null) attempt.playBase = video.currentTime;
   attempt.stuckTicks = 0;
   onState('playing');
   if (attempt.audioApplied) return;
@@ -282,20 +300,20 @@ video.addEventListener('playing', () => {
   if (s.filtered) {
     // The relay delivers only the chosen track; trackLangs/trackInfo describe the full stream.
     s.filterFails = 0;
-    if (!s.videoCodec) {
-      const cached = cachedPmtInfo(streamId(s.ch));
-      if (cached && cached.video && cached.video.codec) s.videoCodec = cached.video.codec;
+    const cached = cachedPmtInfo(streamId(s.ch), infoHls(s));
+    if (cached) {
+      applyInfo(s, cached, false);
+    } else if ((!s.trackInfo || s.langsFromPmt) && window.PalmServiceBridge) {
+      loadTrackInfo(s); // tracks were cleared by a delivery change: read them from the new transport
     }
     onTracks();
     return;
   }
   const at = tracks();
   s.trackLangs = at ? Array.from({ length: at.length }, (_, i) => at[i].language) : [];
-  const cached = cachedPmtInfo(streamId(s.ch));
-  if (cached) {
-    if (!s.videoCodec && cached.video && cached.video.codec) s.videoCodec = cached.video.codec;
-    if (!s.trackInfo && matchesPlayer(cached.audio, s.trackLangs)) s.trackInfo = cached.audio;
-  }
+  s.langsFromPmt = false;
+  const cached = cachedPmtInfo(streamId(s.ch), infoHls(s));
+  applyInfo(s, cached, false);
   const want = initialTrack(s);
   if (want > 0 && window.PalmServiceBridge) {
     s.track = want;
@@ -336,6 +354,28 @@ function selectAudio(i) {
   load();
 }
 
+// What the relay reads from the stream itself, for Stream info only (labels and badges stay with the PMT):
+// { video: { codec, width, height, scan, fps } | null, audio: { format, layout, kbps, hz } | null } for the
+// playing track; null where the stream carried nothing readable. Rejects without the relay (desktop) or when
+// the relay has no answer.
+function measure() {
+  const s = session;
+  if (!s || !window.PalmServiceBridge) return Promise.reject(new Error('no relay'));
+  const i = activeIndex();
+  return relay
+    .ready()
+    .then(() => {
+      const hls = infoHls(s);
+      return fetch(hls ? relay.hlsMeasureUrl(hls) : relay.measureUrl(streamId(s.ch)));
+    })
+    .then((r) => r.json())
+    .then((m) => {
+      if (session !== s) throw new Error('channel changed');
+      if (!m.audio) throw new Error(m.error || 'no answer');
+      return { video: m.video || null, audio: m.audio[i] || null };
+    });
+}
+
 function streamInfo() {
   if (!session) return null;
   const last = startLog[startLog.length - 1];
@@ -351,6 +391,8 @@ function streamInfo() {
     via: session.via || (session.ch.hls ? 'hls' : 'relay'),
     runningMs: same ? same.runningMs : null,
     audio: a ? [labelText(a.label), a.label.codec].filter(Boolean).join(' · ') : null,
+    retries: session.retries,
+    lastRetry: session.lastRetry,
   };
 }
 
@@ -358,22 +400,16 @@ function streamInfo() {
 video.addEventListener('error', () => scheduleRetry('error'), true);
 video.addEventListener('ended', () => scheduleRetry('ended'));
 
-// Stall watchdog: a live stream whose clock stops advancing gets reloaded.
-// HLS streams with a multicast fallback switch after 2 stuck ticks (~6-9 s); multicast keeps 4 ticks (12 s).
+// Stall watchdog: a live stream whose clock stops advancing for 4 ticks (12 s) is reloaded on the same
+// transport.
+const STUCK_TICKS = 4;
 setInterval(() => {
   if (!session || retryTimer || document.hidden) return;
   if (video.currentTime !== attempt.lastTime) {
     attempt.lastTime = video.currentTime;
     attempt.stuckTicks = 0;
-  } else {
-    const limit =
-      session.via === 'hls' &&
-      session.fallback === 'none' &&
-      window.PalmServiceBridge &&
-      isMulticast(streamId(session.ch))
-        ? 2
-        : 4;
-    if (++attempt.stuckTicks >= limit) scheduleRetry('stalled');
+  } else if (++attempt.stuckTicks >= STUCK_TICKS) {
+    scheduleRetry('stalled');
   }
 }, 3000);
 
@@ -390,15 +426,31 @@ export const player = {
   resume() {
     if (!session) return;
     session.filterGaveUp = false; // the app was away for a while: try the remembered track again
-    session.fallback = hasActiveFallback(session.ch) ? 'active' : 'none';
     play(session.ch, 'resume');
   },
-  // Restarts the current stream by hand (menu entry), keeping the chosen audio track and retrying HLS.
+  // Restarts the current stream by hand (menu entry), keeping the chosen audio track.
   reload() {
     if (!session) return;
-    hlsFallback.delete(session.ch.id);
-    session.fallback = 'none';
     play(session.ch, 'reload');
+  },
+  preferMulticast,
+  // Stores the delivery preference and, if it changes the current stream (an HLS channel on the TV),
+  // reloads it over the other transport, keeping the chosen audio track. Labels and codec are read again
+  // from the new transport.
+  setPreferMulticast(on) {
+    settings.set(PREFER_MULTICAST, !!on);
+    if (!session || !session.ch.hls || !window.PalmServiceBridge) return;
+    // Nothing shown about the old stream carries over: tracks, labels and codec are read from the new one.
+    Object.assign(session, {
+      trackLangs: [],
+      trackInfo: null,
+      langsFromPmt: true,
+      videoCodec: null,
+      filterFails: 0,
+      filterGaveUp: false,
+    });
+    play(session.ch, 'mode');
+    onTracks();
   },
   startLog,
   set onState(fn) {
@@ -414,6 +466,9 @@ export const player = {
     session ? session.trackLangs.map((_, i) => ({ index: i, current: i === activeIndex(), label: labelOf(i) })) : [],
   selectAudio,
   streamInfo,
+  measure,
+  // Whether Stream info can show measured values (needs the relay, so only on the TV).
+  canMeasure: () => !!window.PalmServiceBridge,
   // Switches to the next audio track (colour-key shortcut); returns the new track's info for a toast.
   cycleAudio() {
     if (!session || session.trackLangs.length < 2) return null;

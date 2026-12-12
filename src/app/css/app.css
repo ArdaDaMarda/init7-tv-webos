@@ -215,10 +215,9 @@ body.guide-open #video {
   background: rgba(46, 184, 134, 0.22);
   color: #7ee2b8;
 }
-.b-badge.audio {
-  background: rgba(255, 255, 255, 0.12);
+.b-badge.h264 {
+  background: rgba(255, 255, 255, 0.1);
   color: var(--soft);
-  font-weight: 500;
 }
 .b-badge.favmode {
   margin-left: auto;

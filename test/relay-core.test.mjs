@@ -88,7 +88,13 @@ test('createStreamBuffer stays correct across its internal compaction', () => {
   assert.equal(buf.bytes(), 11);
 });
 
-const { allowedHlsUrl, parseHlsPath, parsePlaylist, newSegments } = require('../src/service/relay-core.js');
+const {
+  allowedHlsUrl,
+  parseHlsInfoPath,
+  parseHlsPath,
+  parsePlaylist,
+  newSegments,
+} = require('../src/service/relay-core.js');
 
 test('allowedHlsUrl accepts only https on init7.net hosts', () => {
   assert.equal(allowedHlsUrl('https://api.tv.init7.net/api/live/?channel=abc'), true);
@@ -110,6 +116,16 @@ test('parseHlsPath reads the playlist URL and the track index', () => {
   assert.equal(parseHlsPath('/hls?track=x&url=' + encodeURIComponent(url)), null);
   assert.equal(parseHlsPath('/hls?track=1&url=%E0%A4%A'), null);
   assert.equal(parseHlsPath('/udp/233.50.230.26:5000'), null);
+});
+
+test('parseHlsInfoPath reads an allowed playlist URL and does not clash with /hls', () => {
+  const url = 'https://api.tv.init7.net/api/live/?channel=17ef&x=1';
+  assert.deepEqual(parseHlsInfoPath('/hlsinfo?url=' + encodeURIComponent(url)), { url });
+  assert.equal(parseHlsInfoPath('/hlsinfo?url=' + encodeURIComponent('https://example.com/a.m3u8')), null);
+  assert.equal(parseHlsInfoPath('/hlsinfo?url=%E0%A4%A'), null);
+  assert.equal(parseHlsInfoPath('/hlsinfo'), null);
+  assert.equal(parseHlsInfoPath('/hls?url=' + encodeURIComponent(url)), null);
+  assert.equal(parseHlsPath('/hlsinfo?url=' + encodeURIComponent(url)), null);
 });
 
 test('parsePlaylist returns absolute segment URLs on allowed hosts', () => {

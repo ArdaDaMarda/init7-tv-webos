@@ -336,7 +336,11 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   assert.equal(getEl('guide').classList.contains('hidden'), true);
 
   // 9. Banner resolution badges (from actual videoHeight) + favMode ★ List badge + broken-logo fallback + reconnect message.
-  const { resolutionBadge } = await import('../src/app/js/banner.js');
+  const { codecBadge, resolutionBadge } = await import('../src/app/js/banner.js');
+  assert.deepEqual(codecBadge('H.264'), { label: 'H.264', cls: 'h264' });
+  assert.deepEqual(codecBadge('HEVC'), { label: 'HEVC', cls: 'hevc' });
+  assert.equal(codecBadge('MPEG-2'), null);
+  assert.equal(codecBadge(null), null);
   assert.deepEqual(resolutionBadge(0), null);
   assert.deepEqual(resolutionBadge(576), { label: 'SD', cls: 'sd' });
   assert.deepEqual(resolutionBadge(720), { label: 'HD', cls: 'hd' });
@@ -353,6 +357,7 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   videoEl.videoHeight = 576;
   videoEl.emit('loadedmetadata');
   assert.match(bannerEl.innerHTML, /b-badge sd">SD/);
+  assert.doesNotMatch(bannerEl.innerHTML, /b-badge audio/); // no audio-track badge
   assert.doesNotMatch(bannerEl.innerHTML, /b-badge favmode/);
   assert.match(bannerEl.innerHTML, /logo fallback/);
   globalThis.App.channels.toggleFav(fifty[0].id);
@@ -385,6 +390,7 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   doc.emit('keydown', { keyCode: 38, key: 'ArrowUp' });
   doc.emit('keydown', { keyCode: 13, key: 'Enter' });
   assert.equal(getEl('menu').classList.contains('info'), true);
+  assert.doesNotMatch(getEl('menu').innerHTML, /Measured/); // needs the relay: not on desktop
   doc.emit('keydown', { keyCode: 461, key: 'Back' }); // back to main menu (keeps focus on Stream info)
   assert.equal(getEl('menu').classList.contains('info'), false);
   doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // pressing OK re-enters Stream info

@@ -1,6 +1,7 @@
-// The player's audio-track fallback, with a minimal fake of the <video> element and the relay service.
+// The player's stream selection, retries and audio tracks, with a minimal fake of the <video> element and the relay service.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { labelText } from '../src/app/js/tracks.js';
 
 const listeners = {};
 const video = {
@@ -59,7 +60,7 @@ test('a single-track stream that fails twice falls back to the default track', a
 
   // Second failure: back to the plain stream, and it stays there.
   fire('error');
-  assert.equal(toasts.length, 1);
+  assert.deepEqual(toasts, ['English not available on this stream, playing Deutsch']);
   t.mock.timers.tick(2000);
   await settle();
   assert.equal(src(), ch.hls);
@@ -68,9 +69,12 @@ test('a single-track stream that fails twice falls back to the default track', a
   assert.equal(src(), ch.hls);
   assert.equal(player.audioInfo().index, 1);
 
-  // A later reload of the plain stream doesn't go back to the failing track by itself.
+  // A later reload of the plain stream doesn't go back to the failing track by itself. The first frame
+  // (`playing`) doesn't reset the failure count, so this 3rd retry in a row waits 4 s.
   fire('error');
-  t.mock.timers.tick(1000);
+  t.mock.timers.tick(3999);
+  assert.equal(src(), null);
+  t.mock.timers.tick(1);
   await settle();
   fire('playing');
   await settle();
@@ -301,18 +305,18 @@ test('streamInfo and onState report resolution, codec, delivery and retry counts
   fire('playing');
   assert.equal(player.audioInfo().index, 1);
 
-  // 1st HLS error retries HLS; 2nd consecutive HLS error triggers fallback to multicast.
+  // HLS errors retry HLS, never multicast.
   fire('error');
   assert.equal(states[states.length - 1].s, 'retry');
   assert.equal(states[states.length - 1].detail.retries, 1);
   t.mock.timers.tick(1000);
   fire('error');
-  assert.equal(states[states.length - 1].s, 'fallback');
-  assert.equal(states[states.length - 1].detail.reason, 'error');
-  t.mock.timers.tick(1000);
+  assert.equal(states[states.length - 1].s, 'retry');
+  assert.equal(states[states.length - 1].detail.retries, 2);
+  t.mock.timers.tick(2000);
   await settle();
-  assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.91:5000');
-  assert.equal(player.streamInfo().via, 'relay-fallback');
+  assert.equal(src(), ch.hls);
+  assert.equal(player.streamInfo().via, 'hls');
 
   // On a multicast-only channel, consecutive errors emit incrementing retry counts.
   const mcCh = { id: '233.50.230.92:5000', hls: null };
@@ -368,87 +372,192 @@ test('skips track 0 NAR audio description in favour of the main track, and notif
   assert.equal(player.streamInfo().audio, 'Deutsch · MP2');
 });
 
-test('stalled HLS falls back to multicast for 30 min, resets on manual reload, and backs out if multicast fails', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+test('stalled or failing HLS is retried on HLS and never switches to multicast', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const savedListeners = { ...listeners };
   try {
-    const { actions } = await import('../src/app/js/actions.js');
-    const { player } = await import('../src/app/js/player.js?hlsfallback');
-    const toasts = [];
+    // Fresh module instance so its top-level setInterval registers on this test's mocked timers.
+    const { player } = await import('../src/app/js/player.js?hlsstall');
     const states = [];
-    actions.toast = (msg) => toasts.push(msg);
-    player.onState = (s, detail) => states.push({ s, detail });
-
+    player.onState = (s) => states.push(s);
     const pro7 = { id: '233.50.230.10:5000', hls: 'https://api.tv.init7.net/pro7/index.m3u8' };
-    const other = { id: '233.50.230.6:5000', hls: 'https://api.tv.init7.net/ard/index.m3u8' };
 
-    // 1. HLS freezes on frame 1 -> 2 stuck ticks (~9 s) trigger fallback to multicast.
+    // HLS frozen on frame 1: the watchdog waits the same 4 ticks (12 s) as on multicast.
     video.currentTime = 11.86;
     player.play(pro7);
     assert.equal(src(), pro7.hls);
-    t.mock.timers.tick(6000); // tick 1 records 11.86, tick 2 reaches stuckTicks = 1
+    t.mock.timers.tick(12000); // tick 1 records 11.86, ticks 2-4 reach stuckTicks = 3
     assert.equal(src(), pro7.hls);
-    t.mock.timers.tick(3000); // tick 3 reaches stuckTicks = 2 -> fallback
+    t.mock.timers.tick(3000); // stuckTicks = 4 -> retry
     assert.equal(src(), null);
-    assert.deepEqual(states[states.length - 1], { s: 'fallback', detail: { reason: 'stalled' } });
     t.mock.timers.tick(1000);
     await settle();
-    assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.10:5000');
-    assert.equal(player.streamInfo().via, 'relay-fallback');
-
-    // Multicast advances -> commits 30-min fallback and shows one toast.
-    video.currentTime = 0;
-    fire('playing');
-    video.currentTime = 0.5;
-    fire('timeupdate');
-    assert.deepEqual(toasts, ['Switched to multicast for 30 min']);
-
-    // 2. Zapping away and back within 30 min starts directly on multicast with no repeat toast.
-    player.play(other);
-    assert.equal(src(), other.hls);
-    player.play(pro7);
-    await settle();
-    assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.10:5000');
-    assert.equal(player.streamInfo().via, 'relay-fallback');
-    assert.equal(toasts.length, 1);
-
-    // 3. Manual reload clears the 30-min fallback and retries HLS.
-    player.reload();
     assert.equal(src(), pro7.hls);
 
-    // 4. Re-trigger fallback, let 30 min expire -> tuning back returns to HLS.
-    video.currentTime = 12;
-    t.mock.timers.tick(9000);
-    t.mock.timers.tick(1000);
-    await settle();
-    video.currentTime = 0;
-    fire('playing');
-    video.currentTime = 0.5;
-    fire('timeupdate');
-    t.mock.timers.tick(30 * 60000 + 1);
-    player.play(other);
-    player.play(pro7);
-    assert.equal(src(), pro7.hls);
-
-    // 5. If multicast itself fails before playback moves (e.g. Wi-Fi without IGMP), return to HLS and don't bounce.
-    const chWifi = { id: '233.50.230.5:5000', hls: 'https://api.tv.init7.net/3plus/index.m3u8' };
-    player.play(chWifi);
-    video.currentTime = 5;
-    t.mock.timers.tick(9000); // stalls -> tries multicast
-    t.mock.timers.tick(1000);
-    await settle();
-    assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.5:5000');
-    fire('error'); // multicast fails before moving -> falls back to HLS
-    t.mock.timers.tick(1000);
-    await settle();
-    assert.equal(src(), chWifi.hls);
-    // Subsequent HLS errors stay on HLS rather than bouncing back to broken multicast.
+    // Repeated errors keep retrying HLS.
     fire('error');
     t.mock.timers.tick(2000);
     await settle();
-    assert.equal(src(), chWifi.hls);
+    assert.equal(src(), pro7.hls);
+    fire('error');
+    t.mock.timers.tick(4000);
+    await settle();
+    assert.equal(src(), pro7.hls);
+    assert.equal(player.streamInfo().via, 'hls');
+    assert.equal(states.includes('fallback'), false);
   } finally {
     Object.assign(listeners, savedListeners);
+  }
+});
+
+test('a stream that freezes after its first frame backs off; 10 s of playback resets the count', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const savedListeners = { ...listeners };
+  try {
+    const { player } = await import('../src/app/js/player.js?freeze');
+    const states = [];
+    player.onState = (s, detail) => states.push({ s, detail });
+    const ch = { id: '233.50.230.40:5000', hls: 'https://api.tv.init7.net/ch40/index.m3u8' };
+    const lastRetry = () => states.filter((e) => e.s === 'retry').pop().detail;
+
+    // Each cycle: first frame (`playing`), then the clock stands still for 4 ticks.
+    video.currentTime = 50;
+    player.play(ch);
+    const freeze = async (delay) => {
+      fire('playing');
+      let waited = 0;
+      while (src() && waited < 20000) {
+        t.mock.timers.tick(1000);
+        waited += 1000;
+      }
+      assert.equal(src(), null, 'stalled stream was emptied');
+      assert.ok(waited >= 12000, 'after 4 stuck ticks, not before');
+      t.mock.timers.tick(delay - 1);
+      assert.equal(src(), null, 'still empty: backoff ' + delay + ' ms');
+      t.mock.timers.tick(1);
+      await settle();
+      assert.equal(src(), ch.hls, 'retried on HLS');
+    };
+    await freeze(1000);
+    assert.equal(lastRetry().retries, 1);
+    await freeze(2000);
+    await freeze(4000);
+    assert.deepEqual(lastRetry(), {
+      retries: 3,
+      reason: 'stalled',
+      noMulticast: false,
+      transport: 'hls',
+      otherTransport: true,
+    });
+    assert.equal(player.streamInfo().retries, 3);
+    assert.equal(player.streamInfo().lastRetry.reason, 'stalled');
+
+    // Plays for 10 s: the next failure starts the count again (1 s delay, attempt 1).
+    fire('playing');
+    for (let i = 1; i <= 10; i++) {
+      video.currentTime = 50 + i;
+      fire('timeupdate');
+      t.mock.timers.tick(1000);
+    }
+    fire('error');
+    assert.equal(lastRetry().retries, 1);
+    t.mock.timers.tick(1000);
+    await settle();
+    assert.equal(src(), ch.hls);
+    assert.equal(player.streamInfo().retries, 4, 'stream info keeps the total for the channel');
+  } finally {
+    Object.assign(listeners, savedListeners);
+  }
+});
+
+test('Prefer multicast plays HLS channels over multicast, is stored, and reloads keeping the track', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  const { settings } = await import('../src/app/js/settings.js');
+  const fetched = [];
+  // Like Das Erste: multicast marks track 2 as clean audio ("qks"); Init7's HLS PMT calls it plain "deu".
+  infoResponse = (url) => {
+    fetched.push(url);
+    const mc = url.includes('/info/');
+    return {
+      video: { pid: 501, codec: mc ? 'H.264' : 'HEVC' },
+      audio: [
+        { pid: 503, codec: 'MP2', lang: 'deu', purpose: null, channels: null },
+        { pid: 504, codec: 'MP2', lang: mc ? 'qks' : 'deu', purpose: mc ? 'clear' : null, channels: null },
+      ],
+    };
+  };
+  const track2 = () => ({ lang: player.audioInfo().lang, label: labelText(player.audioTracks()[1].label) });
+  const ch = { id: '233.50.230.30:5000', hls: 'https://api.tv.init7.net/ch30/index.m3u8' };
+  const ch2 = { id: '233.50.230.31:5000', hls: 'https://api.tv.init7.net/ch31/index.m3u8' };
+  const mcOnly = { id: '233.50.230.32:5000', hls: null };
+  try {
+    assert.equal(player.preferMulticast(), false);
+
+    // Off: HLS, and the track info comes from the HLS playlist, not from multicast.
+    player.play(ch);
+    assert.equal(src(), ch.hls);
+    video.audioTracks = [{ language: 'deu' }, { language: 'deu' }];
+    fire('playing');
+    await settle();
+    await settle();
+    assert.deepEqual(fetched, ['http://127.0.0.1:8077/hlsinfo?url=' + encodeURIComponent(ch.hls)]);
+    assert.equal(player.audioTracks()[1].label.purpose, '');
+    assert.equal(player.streamInfo().videoCodec, 'HEVC');
+    player.selectAudio(1);
+    await settle();
+    assert.equal(src(), 'http://127.0.0.1:8077/hls?track=1&url=' + encodeURIComponent(ch.hls));
+    fire('playing');
+
+    // On: stored, and the current channel reloads over multicast with the same track.
+    player.setPreferMulticast(true);
+    assert.equal(settings.get('preferMulticast'), true);
+    assert.equal(player.preferMulticast(), true);
+    await settle();
+    assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.30:5000?track=1');
+    assert.equal(player.startLog[player.startLog.length - 1].kind, 'mode');
+    // Nothing from the HLS stream is shown for the multicast one, not even while its info is loading.
+    assert.equal(player.audioInfo(), null);
+    assert.equal(player.streamInfo().videoCodec, null);
+    fire('playing');
+    await settle();
+    await settle();
+    assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/info/233.50.230.30:5000');
+    assert.equal(player.streamInfo().via, 'relay');
+    assert.equal(player.audioInfo().index, 2);
+    assert.deepEqual(track2(), { lang: 'qks', label: 'QKS · Clean audio' });
+    assert.equal(player.streamInfo().videoCodec, 'H.264');
+
+    // Back to HLS on the same channel: the clean-audio marking is gone again (the HLS PMT doesn't have it).
+    player.setPreferMulticast(false);
+    await settle();
+    assert.equal(src(), 'http://127.0.0.1:8077/hls?track=1&url=' + encodeURIComponent(ch.hls));
+    fire('playing'); // HLS info is cached: applied at once
+    assert.deepEqual(track2(), { lang: 'deu', label: 'Deutsch' });
+    assert.equal(player.streamInfo().videoCodec, 'HEVC');
+    player.setPreferMulticast(true);
+    await settle();
+    fire('playing'); // multicast info is cached too
+    assert.deepEqual(track2(), { lang: 'qks', label: 'QKS · Clean audio' });
+
+    // Other HLS channels now start on multicast too.
+    player.play(ch2);
+    await settle();
+    assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.31:5000');
+
+    // On a multicast-only channel the setting changes nothing that plays: no reload.
+    player.play(mcOnly);
+    await settle();
+    const loads = video.loads;
+    player.setPreferMulticast(false);
+    await settle();
+    assert.equal(video.loads, loads);
+    assert.equal(settings.get('preferMulticast'), false);
+
+    // Off again: HLS channels play HLS.
+    player.play(ch2);
+    assert.equal(src(), ch2.hls);
+  } finally {
+    settings.set('preferMulticast', false);
   }
 });
 
@@ -509,4 +618,43 @@ test('multicast-only channel switches audio by track index (?track=n) without wa
   player.selectAudio(0);
   await settle();
   assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.26:5000');
+});
+
+test('measure asks the transport that plays for the video and the playing track’s frame header', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  player.setPreferMulticast(false);
+  const fetched = [];
+  const mp2 = { format: 'MP2', layout: 'stereo', kbps: 256, hz: 48000 };
+  const ac3 = { format: 'AC-3', layout: '2.0', kbps: 384, hz: 48000 };
+  const video = { codec: 'H.264', width: 1920, height: 1080, scan: 'interlaced', fps: 25 };
+  infoResponse = (url) => {
+    fetched.push(url);
+    return url.includes('measure') ? { video, audio: [mp2, ac3] } : { audio: null };
+  };
+
+  // Multicast, second track: /measure, entry 2 of the PMT-ordered answer.
+  const mc = { id: '233.50.230.40:5000', hls: null };
+  player.play(mc);
+  await settle();
+  video.audioTracks = [{ language: 'deu' }, { language: 'eng' }];
+  fire('playing');
+  await settle();
+  player.selectAudio(1);
+  await settle();
+  fire('playing');
+  assert.deepEqual(await player.measure(), { video, audio: ac3 });
+  assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/measure/233.50.230.40:5000');
+
+  // HLS: /hlsmeasure for the playlist, never multicast.
+  const hls = { id: '233.50.230.41:5000', hls: 'https://api.tv.init7.net/ch41/index.m3u8' };
+  player.play(hls);
+  video.audioTracks = [{ language: 'deu' }];
+  fire('playing');
+  await settle();
+  assert.deepEqual(await player.measure(), { video, audio: mp2 });
+  assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/hlsmeasure?url=' + encodeURIComponent(hls.hls));
+
+  // No answer from the relay: rejected, so Stream info shows nothing measured.
+  infoResponse = () => ({ audio: null, error: 'not playing' });
+  await assert.rejects(player.measure(), /not playing/);
 });

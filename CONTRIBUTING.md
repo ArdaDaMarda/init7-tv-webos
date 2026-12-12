@@ -55,19 +55,28 @@ framework**; the layout is described in [Architecture](docs/ARCHITECTURE.md).
 `node tools/cdp.mjs <ws-url> key:13 wait:500 shot:list.png "eval:App.player.current().name"`.
 DevTools screenshots show the UI only; the video plane is blank.
 
-`window.App` exposes `version`, `player`, `channels`, `epg`, `settings`, `keyLog` (last 40 key codes), `startLog` (timing of
-the last 30 stream starts; `runningMs` is when the picture moves) and `tune(channel)`. The
+`window.App` exposes `version`, `player`, `channels`, `epg`, `settings`, `keyLog` (last 40 key codes), `startLog`
+(timing of the last 30 stream starts; `runningMs` is when the picture moves) and `tune(channel)`.
+`App.player.preferMulticast()` reads the delivery setting and `App.player.setPreferMulticast(true)` sets it like the
+▶ menu row does; `App.player.streamInfo()` shows the transport (`via`), retries and the last retry reason. The
 relay can be queried with `fetch()` from the app's console (`<group>:<port>` is the channel id, e.g.
 `233.50.230.6:5000` for Das Erste):
 
 | Relay URL (on the TV) | Returns |
 |---|---|
 | `http://127.0.0.1:8077/stats` | Counters, joined channels, the last 30 requests |
-| `http://127.0.0.1:8077/info/<group>:<port>[?hls=<url>]` | The channel's video codec and audio tracks from the multicast PMT (optional HLS `Range` fallback if multicast is unreachable) |
-| `http://127.0.0.1:8077/udp/<group>:<port>[?audio=<pid>]` | The stream, optionally with one audio track |
+| `http://127.0.0.1:8077/info/<group>:<port>` | The channel's video codec and audio tracks from the multicast PMT |
+| `http://127.0.0.1:8077/hlsinfo?url=<encoded playlist URL>` | The same from the newest HLS segment (as used in HLS mode; see [what HLS drops](docs/API.md#hls-pmt)) |
+| `http://127.0.0.1:8077/measure/<group>:<port>` | Video scan and frame rate, and each track's audio frame header, of the multicast channel that is playing |
+| `http://127.0.0.1:8077/hlsmeasure?url=<encoded playlist URL>` | The same from the newest HLS segment |
+| `http://127.0.0.1:8077/udp/<group>:<port>[?track=<n>]` | The multicast stream, optionally with only audio track n |
 | `http://127.0.0.1:8077/hls?track=<n>&url=<encoded playlist URL>` | An HLS channel with only audio track n |
 
-`tools/audio-compare.mjs` shows what a track really contains (e.g. whether "English" is English right now).
+`tools/audio-compare.mjs` shows what a track really contains (e.g. whether "English" is English right now). Comparing
+`/info/<group>:<port>` with `/hlsinfo?url=…` for the same channel shows what the HLS remux drops.
+
+HLS and multicast are separate code paths ([delivery mode](docs/DECISIONS.md#delivery-mode)): test a playback change
+with **Prefer multicast** off and on.
 
 ## Testing without a TV
 

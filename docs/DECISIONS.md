@@ -24,9 +24,133 @@ So the app never switches tracks in the player. It reloads through the relay wit
 (`/hls?track=<n>` or `/udp/<group>:<port>?track=<n>`), and the player plays that as its default. Missing tracks return
 `502`; after two failed starts the player falls back to track 0.
 
-Track labels come from the multicast PMT (`/info`, falling back after 2 s to a 64 KB HLS `Range` probe), because Init7's
-HLS strips purpose descriptors (audio description, clean audio). Unknown language codes are shown as sent (e.g. `MIS`),
-never guessed.
+Track labels come from the PMT of the transport that plays: the multicast PMT (`/info`) or, for HLS delivery, a 64 KB
+`Range` probe of the newest HLS segment (`/hlsinfo`). The two are cached apart and never mixed, so HLS mode never joins
+multicast. Init7's HLS remux [rewrites the PMT](API.md#hls-pmt): it drops the supplementary audio descriptor, resets
+the ISO 639 audio type and takes the language from that descriptor. On HLS an audio-description or clean-audio track
+therefore shows as a plain language (SRF 1's `nar` track is "Deutsch"), no "5.1" is shown, and a track-0 audio
+description is skipped only where its code survives (Channel 4 `NAR`). Unknown language codes are shown as sent (e.g.
+`MIS`), never guessed.
+
+## <a name="parse-as-sent"></a>The parsers report what is sent, nothing guessed
+
+Both transports go through the same PMT parser (`audioStreams` in `relay-core.js`; `tools/ts-info.py` mirrors it):
+
+- **A purpose only from a descriptor:** DVB supplementary audio (editorial classification 1 – 3), the ISO 639 audio
+  type (2 hearing impaired → clean audio, 3 → audio description) or the AC-3 service type. A language code never
+  sets one; `NAR` stays the language `NAR`, which the UI names "Audio description" (code → text, as for `deu` →
+  "Deutsch").
+- **Spec precedence, not correction:** the supplementary descriptor's language and classification win over the
+  ISO 639 descriptor (EN 300 468), so Das Erste's `mis` track reads "Deutsch · Audio description".
+- **Unknown stays unknown:** user-defined classifications (`0x17`–`0x1f`) and unmapped stream types give no purpose or
+  codec. AC-3 `component_type` `0x00` is mono as sent, not a placeholder.
+- **Verified on 12 Dec 2026** on every channel: 109 HLS playlists (64 KB probe) and 235 multicast channels, with the
+  same track count and order as an independent PMT dump.
+
+## <a name="pmt-labels"></a>PMT track labels describe the channel, not the programme
+
+Measured on multicast on 8 – 9 Dec 2026 with `tools/ts-info.py` (`--compare` decodes the tracks).
+
+- **Language tags are fixed per PID.** SRF 1 tags track 2 `eng` permanently. During a German programme it carried the
+  same audio as track 1 (correlation 0.997), so the app correctly shows what is sent ("English") but it is not English
+  at that moment. The other SRG channels use the same layout (`eng` on track 2); not decoded.
+- **The AC-3 channel layout in the PMT is often missing or wrong.** The app adds "5.1" to a label only if the PMT's
+  AC-3/E-AC-3 descriptor (`0x6a`/`0x7a`) says so (`codecLabel` in `tracks.js`); "mono" or "stereo" is never shown. The
+  150 AC-3/E-AC-3 tracks on 95 channels, compared with their frame headers (`acmod`, `lfeon`) on 9 Dec:
+
+| PMT vs frames | Tracks | Label in the app |
+|---|---|---|
+| Match | 106 | Correct |
+| No layout in the PMT | 37 | Never "5.1" |
+| PMT 5.1, frames 2.0 (SRF info and SRF info FHD tracks 1 – 2, MTV) | 5 | "5.1" on stereo audio |
+| PMT stereo, frames 5.1 (Channel 5 track 2) | 1 | "5.1" missing |
+| PMT mono, frames 2.0 or 5.1 (Puls 8 track 1) | 1 | "5.1" missing |
+
+Most mismatches are a per-channel declaration while the real layout follows the programme: SRF info declares 5.1 and
+was sending stereo. Puls 8 is plainly wrong: its descriptor `f0 40 01 01 01` has `component_type` `0x40` (full service,
+complete main, channels `000` = mono) and `bsid` 1, while the frames have `bsid` 6 and were 5.1 on 8 Dec and 2.0 on
+9 Dec. ProSieben sends `component_type` `0x00`, which also says mono. Both are read as sent: the parser
+corrects nothing (and the app shows only "5.1", so neither label changes).
+
+On HLS there is no layout at all (the AC-3 descriptor is [dropped](API.md#hls-pmt)), so "5.1" appears only on
+multicast. Labels stay exactly as sent ([parse as sent](#parse-as-sent)); what the frames really carry is shown
+apart, in Stream info ([measured audio](#measured-audio)). Correcting labels from the frames is
+[not decided](ROADMAP.md#playback--features).
+
+## <a name="measured-audio"></a>Stream info shows what the stream carries, everything else the PMT
+
+The relay reads the stream's own headers for Stream info: the video's scan and frame rate in the **Video** row
+("1920×1080i50 · H.264": the coded size from the stream's own headers, so a reduced width such as 960×1080 shows) and the playing track's audio frames in the **Measured** row ("AC-3 stereo · 48 kHz ·
+384 kbit/s"). Labels, the audio menu and the banner stay with the PMT as sent; nothing there changes from a
+measurement.
+
+- **Banner:** only the resolution (measured: `videoHeight`) and the video codec, `H.264` or `HEVC` (the PMT stream
+  type, which the decoder needs; MPEG-2 gets none). No audio badge: the track's name is in the ▶ menu, and a measured
+  layout badge would appear late on every channel change.
+- **Why only Stream info:** it is the diagnostic page of the stream that plays, so a mismatch shows next to the sent
+  value instead of silently replacing it.
+- **Scan as sent:** interlaced means coded for fields: MPEG-2 `progressive_sequence` 0, H.264 `frame_mbs_only_flag` 0,
+  HEVC `general_interlaced_source_flag` (HEVC with both or neither source flag: no scan shown). The frame rate comes
+  from the MPEG-2 sequence header, the H.264 VUI or the HEVC VPS timing info, only if sent, and is named like
+  broadcast does: fields for interlaced (`1920×1080i50` = 25 frames), frames for progressive (`1280×720p50`). Until
+  the first answer (and on desktop) the row shows the decoder's size without a scan.
+- **Read on demand:** a feed reads the headers only from the first `/measure` request until 30 s after the last (each
+  stream at most once a second), from packets it receives anyway; it never joins a group. `/hlsmeasure` reads the
+  newest segment with `Range` until every stream has been read (≤ 2 MB; audio frames sit 80 – 400 KB in, up to ~600
+  KB in Full HD; segments start with a keyframe, so the SPS comes first) and measures each segment once. The page asks
+  on opening and every 5 s; measure requests stay out of the connection log.
+- **What frames can't tell:** AC-3 `bsmod` is 0 on every track, also SRF's audio-description tracks, so the frames
+  never recover an audio-description mark that HLS drops.
+- **Measured 12 Dec 2026**, HLS and multicast give the same headers: SRF 1 720p50, 2.0 on all three tracks
+  (multicast PMT 5.1 on track 1); Das Erste, ZDF and Channel 4 1080i50 (Init7 carries Das Erste in 1080i); SRG Full HD
+  1080p50 HEVC; RTL, ProSieben and BBC One 576i50 MPEG-2; Puls 8 AC-3 5.1 at 224 kbit/s (PMT mono; 2.0 the same
+  morning). `tools/ts-info.py` reads the same.
+
+## <a name="delivery-mode"></a>HLS and multicast are separate: "Prefer multicast"
+
+102 channels have both HLS and multicast, 140 only multicast. Which one plays is the user's choice, and nothing crosses
+between the two.
+
+| | Prefer multicast **Off** (default) | Prefer multicast **On** |
+|---|---|---|
+| 102 channels with HLS | HLS, straight to `<video>`; another audio track via `/hls?track=<n>` | Multicast via `/udp/<group>:<port>` (`?track=<n>`) |
+| 140 multicast-only channels | Multicast | Multicast |
+| Track labels and codec | From the transport that plays: `/hlsinfo` on HLS, `/info` on multicast | `/info` |
+
+- **Shown only what the playing stream carries:** track names, audio-description / clean-audio marks, "5.1" and the
+  video codec come from the transport that plays and are never filled in from the other one. After a switch the old
+  values are cleared at once; a single-track stream (non-default track) takes its track list from the new transport's
+  PMT. So HLS shows less ([what it lacks](API.md#hls-pmt)); "Audio description" still appears there where the language
+  code itself says so (`NAR`, `qad`).
+- **The setting:** one row in the ▶ menu, `preferMulticast` in `settings.js` (localStorage, kept across restarts).
+  Shown only on the TV; desktop Chrome has no relay and ignores it. Changing it reloads the current channel on the
+  other transport and keeps the chosen audio track; its labels are read again from the new transport.
+- **Never automatic:** errors and stalls retry on the same transport with backoff (1, 2, 4 … 15 s). The stall watchdog
+  reloads after 4 ticks (12 s) on every stream. In HLS mode the TV never joins multicast for an HLS channel, not even
+  for track info.
+- **Recovered means 10 s of playback** (`STABLE_PLAY_S`), not `playing`: webOS fires `playing` at the first frame, also
+  on a stream that freezes right after (the PTS bug below). Resetting there kept such a stream reloading every ~13 s at
+  a 1 s delay with no message.
+- **Messages point to the remedy, never apply it** (`status-text.js`): from the 2nd HLS retry "HLS stream keeps
+  failing — try Prefer multicast"; with 0 multicast packets after 6 s the IGMP hint, plus "or turn off Prefer
+  multicast" on channels that also have HLS; "TV relay service not running" when the relay didn't start.
+- **The audio fallback stays:** a single-track stream that fails to start twice plays the default track on the same
+  transport ("English not available on this stream, playing Deutsch").
+
+What each mode gives:
+
+| | HLS | Multicast |
+|---|---|---|
+| Start (`runningMs`) | ~1.3 – 1.8 s | median 3.5 s (1.6 – 6.6 s) |
+| Audio switch | ~1.4 – 1.6 s (FHD ~2 – 2.6 s), then ~12 – 18 s behind live | ~1.1 s, at live |
+| Init7's 33-bit PTS bug (A/V `start_time` off by ~95,360 s ≈ `2^33 / 90000`; picture freezes or loops) | Affected: keeps retrying; Prefer multicast is the way out | Not affected |
+| Audio description, clean audio, "5.1" | [Not marked](API.md#hls-pmt) | Marked as the broadcaster sends them |
+| Teletext, DVB subtitles | Not in the stream | In the stream (not used yet) |
+| Needs | Internet only | Working IGMP on the home network; every stream passes the TV's relay |
+
+**History:** until 1.4.2 a stalled HLS stream (~6 – 9 s) or a 2nd HLS error switched to multicast for 30 min, and
+`/info` read multicast even in HLS mode, falling back to the HLS probe. That hid which transport was playing, joined
+multicast without being asked and needed a 4-state machine.
 
 ## <a name="relay"></a>Why a relay, and why on the TV
 
@@ -76,16 +200,6 @@ The relay fetches Init7's plain MPEG-TS HLS segments, filters them by track inde
 - **Tried and dropped:** parallel segment download (slower: 1.7 vs 1.4 s, FHD 3.1 vs 2.1 s), demand-paced fetches (no
   gain), and keeping a multicast join open alongside HLS (wastes bitrate).
 
-### <a name="hls-fallback"></a>Automatic HLS → Multicast fallback
-
-Init7's HLS recorders occasionally hit a 33-bit PTS wraparound bug (A/V `start_time` off by ~95,360 s ≈ `2^33 / 90000`),
-causing webOS `<video>` to freeze or loop while raw multicast stays clean.
-
-- **Trigger:** 2 stuck HLS watchdog ticks (~6 – 9 s) or a 2nd consecutive HLS error switches to `/udp/<stream>` after a
-  1 s empty reset.
-- **30-min memory:** committed only once `timeupdate` advances (so non-IGMP setups revert to HLS instead of getting
-  stuck). Cleared by manual **Reload stream** or 2 later multicast failures.
-
 ## App
 
 - **Plain DOM, no framework,** bundled by esbuild for Chrome 68 (webOS 5). Packaged apps have no CORS restrictions.
@@ -94,10 +208,14 @@ causing webOS `<video>` to freeze or loop while raw multicast stays clean.
 - **Fast zapping:** presses within 400 ms move only the banner; the stream loads 250 ms after the last press.
 - **Long-lived sessions:** guide reloads every 3 h, lineup every 6 h, API calls time out at 15 s with 2 retries, and
   transient refresh failures keep the cached 242-channel lineup and SRG FHD streams.
-- **Diagnostics & badges:** `4K`/`FHD`/`HD`/`SD` comes from `<video>.videoHeight`, `HEVC` from `/info`; a multicast-only
-  channel with 0 packets after 6 s shows an IGMP hint.
-- **No Settings menu or cross-channel audio memory:** filter tabs cover language grouping, and starting on each
-  channel's default track (skipping only track-0 audio description like `NAR`) keeps fast live-edge HLS starts.
+- **Diagnostics & badges:** `4K`/`FHD`/`HD`/`SD` comes from `<video>.videoHeight`, `H.264`/`HEVC` from `/info` or
+  `/hlsinfo`;
+  a multicast stream with 0 packets after 6 s shows an IGMP hint. Stream info shows the delivery, the last start time,
+  the retries on the channel with the reason of the last one, the measured scan and frame rate, and the playing
+  track's measured audio frames ([measured audio](#measured-audio)).
+- **No Settings screen or cross-channel audio memory:** the one setting (**Prefer multicast**) is a row in the ▶ menu;
+  filter tabs cover language grouping, and starting on each channel's default track (skipping only track-0 audio
+  description like `NAR`) keeps fast live-edge HLS starts.
 - **EPG fields are often empty** (credits 19%, age rating 26%; year/pictures never): show only what exists.
 
 ## Project

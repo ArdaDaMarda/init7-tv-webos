@@ -427,7 +427,7 @@ test('a cold feed with /info and /udp?track=n both waiting keeps the stream afte
   }, 'clients count returns to 0');
 });
 
-test('/info falls back to an HLS Range probe when multicast fails and strips remuxed PIDs', async () => {
+test('/hlsinfo reads the PMT with an HLS Range probe, strips remuxed PIDs and never joins multicast', async () => {
   const hevcPmt = psi(
     PMT_PID,
     0x02,
@@ -474,7 +474,7 @@ test('/info falls back to an HLS Range probe when multicast fails and strips rem
           {
             host: '127.0.0.1',
             port,
-            path: '/info/233.50.230.1:5000?hls=' + encodeURIComponent(hlsUrl),
+            path: '/hlsinfo?url=' + encodeURIComponent(hlsUrl),
             agent: false,
           },
           (res) => {
@@ -485,10 +485,8 @@ test('/info falls back to an HLS Range probe when multicast fails and strips rem
         )
         .on('error', reject);
     });
-    await until(() => sockets.length > beforeCount, 'info UDP socket');
-    const sock = sockets[sockets.length - 1];
-    sock.emit('error', new Error('no multicast route'));
     const json = await resPromise;
+    assert.equal(sockets.length, beforeCount, 'no UDP socket opened');
     assert.equal(sawRange, 'bytes=0-65535');
     assert.equal(json.source, 'hls');
     assert.deepEqual(json.video, { pid: 256, codec: 'HEVC' });
@@ -499,6 +497,152 @@ test('/info falls back to an HLS Range probe when multicast fails and strips rem
         [null, 'AC-3', 'eng'],
       ],
     );
+  } finally {
+    https.get = origGet;
+  }
+});
+
+test('/info is multicast only: a failed join answers with the error and fetches nothing over HTTPS', async () => {
+  const origGet = https.get;
+  let httpsCalls = 0;
+  https.get = () => {
+    httpsCalls++;
+    throw new Error('unexpected HTTPS request');
+  };
+  try {
+    const beforeCount = sockets.length;
+    const hlsUrl = 'https://vtvapi03.sys.init7.net/api/live/?channel=srf1';
+    const resPromise = new Promise((resolve, reject) => {
+      http
+        .get(
+          // A stray ?hls= from an old app is ignored.
+          { host: '127.0.0.1', port, path: '/info/233.50.230.2:5000?hls=' + encodeURIComponent(hlsUrl), agent: false },
+          (res) => {
+            let body = '';
+            res.on('data', (d) => (body += d));
+            res.on('end', () => resolve(JSON.parse(body)));
+          },
+        )
+        .on('error', reject);
+    });
+    await until(() => sockets.length > beforeCount, 'info UDP socket');
+    sockets[sockets.length - 1].emit('error', new Error('no multicast route'));
+    const json = await resPromise;
+    assert.equal(json.audio, null);
+    assert.match(json.error, /no multicast route/);
+    assert.equal(httpsCalls, 0);
+  } finally {
+    https.get = origGet;
+  }
+});
+
+// A PES packet carrying `frame` (after a PTS header), as TS packets of `pid`, the first with payload_unit_start.
+function pesPackets(pid, frame, size = 368) {
+  const data = Buffer.alloc(size, 0);
+  Buffer.from([0, 0, 1, 0xc0, 0, 0, 0x80, 0x80, 5, 0x21, 0, 1, 0, 1]).copy(data);
+  frame.copy(data, 14);
+  const out = [];
+  for (let off = 0; off < size; off += 184) {
+    const p = Buffer.alloc(188, 0xff);
+    Buffer.from([0x47, (off === 0 ? 0x40 : 0) | (pid >> 8), pid & 0xff, 0x10]).copy(p);
+    data.copy(p, 4, off, Math.min(size, off + 184));
+    out.push(p);
+  }
+  return Buffer.concat(out);
+}
+const mp2Header = (mode) => Buffer.from([0xff, 0xfd, 0xc4, mode << 6]); // 256 kbit/s, 48 kHz
+// SRF 1's H.264 SPS (1280×720, progressive, 50 fps), in a PES long enough to be read on its own.
+const spsPes = (pid) =>
+  pesPackets(pid, Buffer.from('00000167640020ac721405005bb011000003000100000300649cb1c3085800', 'hex'), 2208);
+const VIDEO_720P50 = { codec: 'H.264', width: 1280, height: 720, scan: 'progressive', fps: 50 };
+const getJson = (path) =>
+  new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path, agent: false }, (res) => {
+        let body = '';
+        res.on('data', (d) => (body += d));
+        res.on('end', () => resolve(JSON.parse(body)));
+      })
+      .on('error', reject);
+  });
+
+test('/measure reads frame headers only from a feed that is playing and never joins a group', async () => {
+  const beforeCount = sockets.length;
+  const idle = await getJson('/measure/233.50.230.80:5000');
+  assert.deepEqual(idle, { audio: null, error: 'not playing' });
+  assert.equal(sockets.length, beforeCount, 'no UDP socket opened');
+
+  const client = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.81:5000', agent: false }, (res) =>
+    res.resume(),
+  );
+  client.on('error', () => {});
+  await until(() => sockets.length > beforeCount, 'feed UDP socket');
+  const sock = sockets[sockets.length - 1];
+  let answer = null;
+  getJson('/measure/233.50.230.81:5000').then((j) => (answer = j));
+  // The meter starts with the request: keep the stream flowing until it answers.
+  const frame = Buffer.concat([pat, pmt, spsPes(272), pesPackets(273, mp2Header(0)), pesPackets(274, mp2Header(3))]);
+  await until(() => {
+    sock.emit('message', frame);
+    return answer;
+  }, '/measure answer');
+  assert.equal(sockets.length, beforeCount + 1, 'no second join');
+  assert.deepEqual(answer, {
+    video: VIDEO_720P50,
+    audio: [
+      { format: 'MP2', layout: 'stereo', kbps: 256, hz: 48000 },
+      { format: 'MP2', layout: 'mono', kbps: 256, hz: 48000 },
+    ],
+    source: 'multicast',
+  });
+  client.destroy();
+});
+
+test('/hlsmeasure reads the newest segment until every track has a frame, once per segment', async () => {
+  const segBuf = Buffer.concat([pat, pmt, spsPes(272), pesPackets(273, mp2Header(1)), pesPackets(274, mp2Header(0))]);
+  const origGet = https.get;
+  let segRequests = 0;
+  let sawRange = null;
+  https.get = (options, cb) => {
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    setImmediate(() => {
+      const res = new EventEmitter();
+      res.headers = {};
+      res.resume = () => {};
+      if (options.path.endsWith('.ts')) {
+        segRequests++;
+        sawRange = options.headers && options.headers.Range;
+        res.statusCode = 206;
+        cb(res);
+        res.emit('data', segBuf.subarray(0, 100));
+        res.emit('data', segBuf.subarray(100));
+        res.emit('end');
+      } else {
+        res.statusCode = 200;
+        cb(res);
+        res.emit('data', Buffer.from('#EXTM3U\n#EXTINF:6.0,\nhttps://srf1.cache.tv.init7.net/measure1.ts\n'));
+        res.emit('end');
+      }
+    });
+    return req;
+  };
+  try {
+    const beforeCount = sockets.length;
+    const path = '/hlsmeasure?url=' + encodeURIComponent('https://vtvapi03.sys.init7.net/api/live/?channel=measure');
+    const json = await getJson(path);
+    assert.equal(sockets.length, beforeCount, 'no UDP socket opened');
+    assert.equal(sawRange, 'bytes=0-2097151');
+    assert.deepEqual(json, {
+      video: VIDEO_720P50,
+      audio: [
+        { format: 'MP2', layout: 'joint stereo', kbps: 256, hz: 48000 },
+        { format: 'MP2', layout: 'stereo', kbps: 256, hz: 48000 },
+      ],
+      source: 'hls',
+    });
+    assert.deepEqual(await getJson(path), json);
+    assert.equal(segRequests, 1, 'the same segment is not downloaded twice');
   } finally {
     https.get = origGet;
   }

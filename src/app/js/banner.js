@@ -4,8 +4,7 @@ import { channels } from './channels.js';
 import { creditsText, metaParts } from './details.js';
 import { epg } from './epg.js';
 import { player } from './player.js';
-import { labelText } from './tracks.js';
-import { esc, hhmm, isRealLanguage, logoHtml, progress } from './util.js';
+import { esc, hhmm, logoHtml, progress } from './util.js';
 
 const root = document.getElementById('banner');
 let channel = null;
@@ -20,23 +19,21 @@ export function resolutionBadge(height) {
   return { label: 'SD', cls: 'sd' };
 }
 
+// The PMT's video stream type, which the decoder needs: a badge for H.264 and HEVC, none for MPEG-2.
+export function codecBadge(codec) {
+  if (codec === 'HEVC') return { label: 'HEVC', cls: 'hevc' };
+  if (codec === 'H.264') return { label: 'H.264', cls: 'h264' };
+  return null;
+}
+
 function videoBadges(ch) {
   const cur = player.current();
   if (!cur || cur.id !== ch.id) return '';
   const info = player.streamInfo();
   if (!info) return '';
   const res = resolutionBadge(info.height);
-  let html = res ? `<span class="b-badge ${res.cls}">${res.label}</span>` : '';
-  if (info.videoCodec === 'HEVC') html += '<span class="b-badge hevc">HEVC</span>';
-  return html;
-}
-
-function audioBadge(ch) {
-  const cur = player.current();
-  if (!cur || cur.id !== ch.id) return '';
-  const a = player.audioInfo();
-  if (!a || (a.index <= 1 && !a.label.purpose && isRealLanguage(a.lang))) return '';
-  return `<span class="b-badge audio">${esc(labelText(a.label))}</span>`;
+  const codec = codecBadge(info.videoCodec);
+  return [res, codec].map((b) => (b ? `<span class="b-badge ${b.cls}">${b.label}</span>` : '')).join('');
 }
 
 function render() {
@@ -44,7 +41,6 @@ function render() {
   const { now, next } = epg.nowNext(channel.id);
   const fav = channels.isFav(channel.id) ? '<span class="fav">★</span>' : '';
   const video = videoBadges(channel);
-  const audio = audioBadge(channel);
   const favList = actions.isFavMode() ? '<span class="b-badge favmode">★ List</span>' : '';
   const meta = expanded && now ? metaParts(now).join(' · ') : '';
   const credits = expanded && now ? creditsText(now.credits) : '';
@@ -63,7 +59,7 @@ function render() {
   root.innerHTML = `
     <div class="b-head">
       ${logoHtml(channel, 'div')}
-      <div class="b-chan"><span class="b-num">${channel.num}</span><span class="b-name">${esc(channel.name)}</span>${fav}${video}${audio}</div>
+      <div class="b-chan"><span class="b-num">${channel.num}</span><span class="b-name">${esc(channel.name)}</span>${fav}${video}</div>
       ${favList}<div class="b-clock">${hhmm(Date.now())}</div>
     </div>
     ${nowHtml}

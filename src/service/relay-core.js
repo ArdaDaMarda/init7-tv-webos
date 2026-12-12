@@ -27,25 +27,45 @@ function allowedHlsUrl(url) {
   return !!m && /(^|\.)init7\.net$/i.test(m[1]);
 }
 
-// "/hls?track=<n>&url=<encoded playlist URL>" -> { url, track }, otherwise null. `track` is the index of
-// the audio track to keep, in PMT order (0 = all tracks, unfiltered).
-function parseHlsPath(reqUrl) {
-  const m = /^\/hls\?(.*)$/.exec(reqUrl || '');
-  if (!m) return null;
+// Query parameters of "/<path>?a=1&b=2" as raw (still encoded) strings, or null if the path differs.
+function queryOf(reqUrl, path) {
+  const prefix = '/' + path + '?';
+  if (String(reqUrl || '').indexOf(prefix) !== 0) return null;
   const params = {};
-  for (const part of m[1].split('&')) {
+  for (const part of reqUrl.slice(prefix.length).split('&')) {
     const eq = part.indexOf('=');
     if (eq > 0) params[part.slice(0, eq)] = part.slice(eq + 1);
   }
+  return params;
+}
+
+// The decoded `url` parameter if it is an allowed Init7 HLS URL, otherwise null.
+function hlsUrlParam(params) {
   let url;
   try {
     url = decodeURIComponent(params.url || '');
   } catch (e) {
     return null;
   }
+  return allowedHlsUrl(url) ? url : null;
+}
+
+// "/hls?track=<n>&url=<encoded playlist URL>" -> { url, track }, otherwise null. `track` is the index of
+// the audio track to keep, in PMT order (0 = all tracks, unfiltered).
+function parseHlsPath(reqUrl) {
+  const params = queryOf(reqUrl, 'hls');
+  if (!params) return null;
+  const url = hlsUrlParam(params);
   const track = params.track === undefined ? '0' : params.track;
-  if (!allowedHlsUrl(url) || !/^\d{1,2}$/.test(track)) return null;
+  if (!url || !/^\d{1,2}$/.test(track)) return null;
   return { url, track: Number(track) };
+}
+
+// "/hlsinfo?url=<encoded playlist URL>" -> { url }, otherwise null. The same for "/hlsmeasure?url=".
+function parseHlsInfoPath(reqUrl, path = 'hlsinfo') {
+  const params = queryOf(reqUrl, path);
+  const url = params && hlsUrlParam(params);
+  return url ? { url } : null;
 }
 
 // Absolute segment URLs of a media playlist, oldest first. Segments on other hosts are left out.
@@ -81,7 +101,9 @@ const AUDIO_STREAM_TYPES = { 0x03: 'MP2', 0x04: 'MP2', 0x0f: 'AAC', 0x11: 'AAC',
 const AC3_CHANNELS = ['mono', 'dual mono', 'stereo', 'stereo', '5.1', '5.1', null, null];
 const AC3_SERVICE = [null, 'music-effects', 'description', 'clear', null, null, null, null];
 const ISO639_AUDIO_TYPE = [null, null, 'clear', 'description'];
-const SUPPLEMENTARY_EDITORIAL = { 1: 'description', 2: 'clear', 3: 'spoken-subtitles', 0x17: 'clear' };
+// DVB supplementary_audio_descriptor editorial_classification (EN 300 468). 0x17 - 0x1f are user defined and
+// have no meaning here: they are not guessed.
+const SUPPLEMENTARY_EDITORIAL = { 1: 'description', 2: 'clear', 3: 'spoken-subtitles' };
 
 // Payload of the TS packet at offset i (after header and adaptation field), or null.
 function packetPayload(ts, i) {
@@ -200,7 +222,8 @@ function audioStreams(pmt) {
       if (tag === 0x0a && b.length >= 4) {
         if (!s.lang) s.lang = b.toString('latin1', 0, 3);
         s.purpose = s.purpose || ISO639_AUDIO_TYPE[b[3]] || null;
-      } else if ((tag === 0x6a || tag === 0x7a) && b.length >= 2 && b[0] & 0x80 && b[1]) {
+      } else if ((tag === 0x6a || tag === 0x7a) && b.length >= 2 && b[0] & 0x80) {
+        // component_type as sent, also 0x00 (complete main, mono): nothing is corrected here.
         s.codec = tag === 0x6a ? 'AC-3' : 'E-AC-3';
         s.channels = AC3_CHANNELS[b[1] & 0x07];
         s.purpose = s.purpose || AC3_SERVICE[(b[1] >> 3) & 0x07];
@@ -215,11 +238,401 @@ function audioStreams(pmt) {
       }
     }
     if (suppLang) s.lang = suppLang;
-    if (!s.purpose && /^(nar|qad)$/i.test(s.lang)) s.purpose = 'description';
+    // purpose comes only from descriptors. A code like "NAR" is passed on as the language; the app names it.
     if (s.codec) out.push(s);
     q = esEnd;
   }
   return out;
+}
+
+// Audio frame headers: what the frames themselves carry (format, channel layout, bitrate, sample rate),
+// independent of the PMT. Mirrors frame_info() in tools/ts-info.py. Shown only in Stream info; labels and
+// badges stay with the PMT as sent.
+const AC3_RATES = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 576, 640];
+const MP2_RATES = [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384];
+const MP2_LSF_RATES = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+const MP2_MODES = ['stereo', 'joint stereo', 'dual mono', 'mono'];
+const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000];
+const AAC_CHANNELS = [null, 'mono', 'stereo', '3.0', '4.0', '5.0', '5.1', '7.1'];
+
+// AC-3 / E-AC-3 audio coding mode and LFE flag as a layout: "1.0", "2.0", "5.1", "dual mono" (1+1).
+function acLayout(acmod, lfe) {
+  if (acmod === 0) return 'dual mono';
+  const front = [1, 1, 2, 3, 2, 3, 2, 3][acmod];
+  const surround = [0, 0, 0, 0, 1, 1, 2, 2][acmod];
+  return front + surround + '.' + lfe;
+}
+
+function ac3Frame(es, i) {
+  const bsid = es[i + 5] >> 3;
+  if (bsid <= 10) {
+    const fscod = es[i + 4] >> 6;
+    const frm = es[i + 4] & 0x3f;
+    if (fscod > 2 || frm > 37) return null;
+    const bits = (es[i + 6] << 8) | es[i + 7];
+    let pos = 0;
+    const take = (n) => {
+      pos += n;
+      return (bits >> (16 - pos)) & ((1 << n) - 1);
+    };
+    const acmod = take(3);
+    if (acmod & 1 && acmod !== 1) take(2); // cmixlev
+    if (acmod & 4) take(2); // surmixlev
+    if (acmod === 2) take(2); // dsurmod
+    return {
+      format: 'AC-3',
+      layout: acLayout(acmod, take(1)),
+      kbps: AC3_RATES[frm >> 1],
+      hz: [48000, 44100, 32000][fscod],
+    };
+  }
+  if (bsid <= 16) {
+    const b = es[i + 4];
+    const fscod = b >> 6;
+    const hz = fscod < 3 ? [48000, 44100, 32000][fscod] : [24000, 22050, 16000, 0][(b >> 4) & 3];
+    if (!hz) return null;
+    const blocks = fscod < 3 ? [1, 2, 3, 6][(b >> 4) & 3] : 6;
+    const words = (((es[i + 2] & 0x07) << 8) | es[i + 3]) + 1;
+    const kbps = Math.round((words * 16 * hz) / (blocks * 256) / 1000);
+    return { format: 'E-AC-3', layout: acLayout((b >> 1) & 7, b & 1), kbps, hz };
+  }
+  return null;
+}
+
+// Header of the first audio frame in `es` (elementary stream bytes), or null. `codec` is the PMT's.
+function audioFrameInfo(codec, es) {
+  if (codec === 'AC-3' || codec === 'E-AC-3') {
+    for (let i = es.indexOf(0x0b); i >= 0 && i + 8 <= es.length; i = es.indexOf(0x0b, i + 1)) {
+      if (es[i + 1] !== 0x77) continue;
+      const f = ac3Frame(es, i);
+      if (f) return f;
+    }
+  } else if (codec === 'MP2') {
+    for (let i = 0; i + 4 <= es.length; i++) {
+      if (es[i] !== 0xff || (es[i + 1] & 0xe0) !== 0xe0 || ((es[i + 1] >> 1) & 3) !== 2) continue;
+      const br = es[i + 2] >> 4;
+      const sr = (es[i + 2] >> 2) & 3;
+      if (br === 0 || br === 15 || sr === 3) continue;
+      const mpeg1 = (es[i + 1] & 0x08) !== 0;
+      return {
+        format: 'MP2',
+        layout: MP2_MODES[es[i + 3] >> 6],
+        kbps: (mpeg1 ? MP2_RATES : MP2_LSF_RATES)[br],
+        hz: [44100, 48000, 32000][sr] / (mpeg1 ? 1 : 2),
+      };
+    }
+  } else if (codec === 'AAC') {
+    for (let i = 0; i + 7 <= es.length; i++) {
+      if (es[i] !== 0xff || (es[i + 1] & 0xf6) !== 0xf0) continue;
+      const sr = (es[i + 2] >> 2) & 0x0f;
+      if (sr >= AAC_RATES.length) continue;
+      const ch = ((es[i + 2] & 1) << 2) | (es[i + 3] >> 6);
+      return { format: 'AAC (ADTS)', layout: AAC_CHANNELS[ch] || null, kbps: null, hz: AAC_RATES[sr] };
+    }
+    if (es.length >= 2 && ((es[0] << 3) | (es[1] >> 5)) === 0x2b7) {
+      return { format: 'AAC (LATM)', layout: null, kbps: null, hz: null };
+    }
+  }
+  return null;
+}
+
+// Video sequence header / SPS: coded size, scan and frame rate as sent. Mirrors sps_info() in tools/ts-info.py.
+// scan: 'progressive' | 'interlaced' | null (not signalled). Interlaced means the stream is coded for fields:
+// MPEG-2 progressive_sequence 0, H.264 frame_mbs_only_flag 0, HEVC interlaced_source_flag. fps: frames per
+// second, only if the stream carries it (MPEG-2 always, H.264 in the SPS's VUI, HEVC in the VPS).
+const MPEG2_RATES = [null, 23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+const MPEG2_SEQUENCE = Buffer.from([0, 0, 1, 0xb3]);
+const MPEG2_EXTENSION = Buffer.from([0, 0, 1, 0xb5]);
+const START_CODE = Buffer.from([0, 0, 1]);
+const H264_HIGH_PROFILES = [100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135];
+
+// NAL unit payload without emulation prevention bytes (00 00 03 -> 00 00).
+function unescapeNal(b) {
+  const out = [];
+  let zeros = 0;
+  for (let i = 0; i < b.length; i++) {
+    if (zeros >= 2 && b[i] === 3) {
+      zeros = 0;
+      continue;
+    }
+    out.push(b[i]);
+    zeros = b[i] === 0 ? zeros + 1 : 0;
+  }
+  return Buffer.from(out);
+}
+
+// Big-endian bit reader with Exp-Golomb codes; throws RangeError past the end.
+function bitReader(buf) {
+  let pos = 0;
+  const u = (n) => {
+    let v = 0;
+    for (let k = 0; k < n; k++, pos++) {
+      if (pos >> 3 >= buf.length) throw new RangeError('end of data');
+      v = v * 2 + ((buf[pos >> 3] >> (7 - (pos & 7))) & 1);
+    }
+    return v;
+  };
+  const ue = () => {
+    let zeros = 0;
+    while (u(1) === 0) if (++zeros > 31) throw new RangeError('bad Exp-Golomb code');
+    return Math.pow(2, zeros) - 1 + u(zeros);
+  };
+  const se = () => {
+    const k = ue();
+    return k % 2 ? (k + 1) / 2 : -k / 2;
+  };
+  return { u, ue, se };
+}
+
+function mpeg2Sequence(es) {
+  const i = es.indexOf(MPEG2_SEQUENCE);
+  if (i < 0 || i + 8 > es.length) return null;
+  const j = es.indexOf(MPEG2_EXTENSION, i + 8);
+  const ext = j > 0 && j + 6 <= es.length && es[j + 4] >> 4 === 1; // sequence_extension
+  return {
+    codec: 'MPEG-2',
+    width: (es[i + 4] << 4) | (es[i + 5] >> 4),
+    height: ((es[i + 5] & 0x0f) << 8) | es[i + 6],
+    scan: ext ? (es[j + 5] & 0x08 ? 'progressive' : 'interlaced') : null,
+    fps: MPEG2_RATES[es[i + 7] & 0x0f] || null,
+  };
+}
+
+function h264Sps(d) {
+  const r = bitReader(d);
+  const profile = r.u(8);
+  r.u(16); // constraint flags, level_idc
+  r.ue(); // seq_parameter_set_id
+  let chroma = 1;
+  if (H264_HIGH_PROFILES.indexOf(profile) >= 0) {
+    chroma = r.ue();
+    if (chroma === 3) r.u(1);
+    r.ue(); // bit_depth_luma_minus8
+    r.ue(); // bit_depth_chroma_minus8
+    r.u(1);
+    if (r.u(1)) {
+      for (let n = 0; n < (chroma !== 3 ? 8 : 12); n++) {
+        if (!r.u(1)) continue;
+        let last = 8;
+        let next = 8;
+        for (let k = 0; k < (n < 6 ? 16 : 64); k++) {
+          if (next) next = (last + r.se() + 256) % 256;
+          last = next || last;
+        }
+      }
+    }
+  }
+  r.ue(); // log2_max_frame_num_minus4
+  const poc = r.ue();
+  if (poc === 0) r.ue();
+  else if (poc === 1) {
+    r.u(1);
+    r.se();
+    r.se();
+    for (let n = r.ue(); n > 0; n--) r.se();
+  }
+  r.ue(); // max_num_ref_frames
+  r.u(1);
+  let width = (r.ue() + 1) * 16;
+  const mapUnits = r.ue() + 1;
+  const frameMbsOnly = r.u(1);
+  if (!frameMbsOnly) r.u(1); // mb_adaptive_frame_field_flag
+  r.u(1);
+  let height = (2 - frameMbsOnly) * mapUnits * 16;
+  if (r.u(1)) {
+    const cx = chroma === 1 || chroma === 2 ? 2 : 1;
+    const cy = (chroma === 1 ? 2 : 1) * (2 - frameMbsOnly);
+    const left = r.ue();
+    const right = r.ue();
+    const top = r.ue();
+    const bottom = r.ue();
+    width -= (left + right) * cx;
+    height -= (top + bottom) * cy;
+  }
+  const info = { codec: 'H.264', width, height, scan: frameMbsOnly ? 'progressive' : 'interlaced', fps: null };
+  try {
+    if (r.u(1)) {
+      // VUI: skip to timing_info
+      if (r.u(1) && r.u(8) === 255) r.u(32); // aspect ratio
+      if (r.u(1)) r.u(1); // overscan
+      if (r.u(1)) {
+        r.u(4); // video_format, full range
+        if (r.u(1)) r.u(24); // colour description
+      }
+      if (r.u(1)) {
+        r.ue(); // chroma sample location
+        r.ue();
+      }
+      if (r.u(1)) {
+        const units = r.u(32);
+        const scale = r.u(32);
+        if (units) info.fps = Math.round((scale / (2 * units)) * 1000) / 1000;
+      }
+    }
+  } catch (e) {
+    // a VUI cut off by the probe: size and scan are still known
+  }
+  return info;
+}
+
+// HEVC profile_tier_level(1, subLayers): the general source flags; the rest is skipped.
+function hevcProfile(r, subLayers) {
+  r.u(8); // profile_space, tier, profile_idc
+  r.u(32); // compatibility flags
+  const progressive = r.u(1);
+  const interlaced = r.u(1);
+  r.u(46); // non_packed, frame_only, 43 reserved bits, inbld
+  r.u(8); // level_idc
+  const sub = [];
+  for (let n = 0; n < subLayers; n++) sub.push([r.u(1), r.u(1)]);
+  if (subLayers) for (let n = subLayers; n < 8; n++) r.u(2);
+  for (const [profilePresent, levelPresent] of sub) {
+    if (profilePresent) r.u(88);
+    if (levelPresent) r.u(8);
+  }
+  return { progressive, interlaced };
+}
+
+// Frame rate from an HEVC VPS's optional timing info, or null.
+function hevcVpsFps(d) {
+  const r = bitReader(d);
+  const subLayers = (d[1] >> 1) & 7; // vps_max_sub_layers_minus1
+  r.u(16); // vps_id, base layer flags, max_layers_minus1, max_sub_layers_minus1, temporal_id_nesting
+  r.u(16); // reserved 0xffff
+  hevcProfile(r, subLayers);
+  const ordering = r.u(1);
+  for (let n = ordering ? 0 : subLayers; n <= subLayers; n++) {
+    r.ue();
+    r.ue();
+    r.ue();
+  }
+  const maxLayerId = r.u(6);
+  const layerSets = r.ue();
+  for (let n = 0; n < layerSets; n++) r.u(maxLayerId + 1);
+  if (!r.u(1)) return null;
+  const units = r.u(32);
+  const scale = r.u(32);
+  return units ? Math.round((scale / units) * 1000) / 1000 : null;
+}
+
+function hevcSps(d) {
+  const r = bitReader(d);
+  r.u(4); // sps_video_parameter_set_id
+  const subLayers = r.u(3);
+  r.u(1);
+  const { progressive, interlaced } = hevcProfile(r, subLayers);
+  r.ue(); // sps_seq_parameter_set_id
+  const chroma = r.ue();
+  if (chroma === 3) r.u(1);
+  let width = r.ue();
+  let height = r.ue();
+  if (r.u(1)) {
+    const sx = chroma === 1 || chroma === 2 ? 2 : 1;
+    const sy = chroma === 1 ? 2 : 1;
+    const left = r.ue();
+    const right = r.ue();
+    const top = r.ue();
+    const bottom = r.ue();
+    width -= (left + right) * sx;
+    height -= (top + bottom) * sy;
+  }
+  // progressive_source_flag / interlaced_source_flag: 1/0 or 0/1 as stated; 0/0 unknown, 1/1 per picture.
+  const scan = progressive && !interlaced ? 'progressive' : interlaced && !progressive ? 'interlaced' : null;
+  return { codec: 'HEVC', width, height, scan, fps: null };
+}
+
+// Size, scan and frame rate from the first sequence header / SPS in `es`, or null. `codec` is the PMT's.
+function videoSequenceInfo(codec, es) {
+  try {
+    if (codec === 'MPEG-2') return mpeg2Sequence(es);
+    let vpsFps = null; // HEVC: the VPS comes before the SPS
+    for (let i = es.indexOf(START_CODE); i >= 0 && i + 4 < es.length; i = es.indexOf(START_CODE, i + 3)) {
+      const k = i + 3;
+      if (codec === 'H.264' && (es[k] & 0x1f) === 7) return h264Sps(unescapeNal(es.subarray(k + 1, k + 300)));
+      if (codec !== 'HEVC') continue;
+      const type = (es[k] >> 1) & 0x3f;
+      if (type === 32) {
+        try {
+          vpsFps = hevcVpsFps(unescapeNal(es.subarray(k + 2, k + 200)));
+        } catch (e) {
+          vpsFps = null; // no frame rate, the SPS still counts
+        }
+      }
+      if (type === 33) return Object.assign(hevcSps(unescapeNal(es.subarray(k + 2, k + 400))), { fps: vpsFps });
+    }
+  } catch (e) {
+    // cut off by the probe: read again from a later PES
+  }
+  return null;
+}
+
+// Bytes of a PES packet collected before its header is read: two TS packets for audio; for video enough
+// for the access unit delimiter, SEI and parameter sets in front of the first slice.
+const AUDIO_PROBE = 320;
+const VIDEO_PROBE = 2048;
+
+// Reads the header from the start of a collected PES packet of stream `t`.
+function readPes(t, now) {
+  const pes = t.parts.length === 1 ? t.parts[0] : Buffer.concat(t.parts);
+  t.parts = null;
+  t.size = 0;
+  if (pes.length < 9 || pes[0] !== 0 || pes[1] !== 0 || pes[2] !== 1) return;
+  const es = pes.subarray(9 + pes[8]);
+  const info = t.video ? videoSequenceInfo(t.codec, es) : audioFrameInfo(t.codec, es);
+  if (info) {
+    t.info = info;
+    t.at = now;
+  }
+}
+
+// Reads stream headers from a live MPEG-TS stream: each audio track's frame header and the video's sequence
+// header / SPS. Feed chunks to `scan(chunk, now)`; a stream is read again at most every `everyMs` (Infinity:
+// only the first). `result()` = { video: info | null, audio: [frame | null] } with audio in PMT order (the
+// app's track index); audio is null until the PMT is seen. `complete()` = every stream has been read.
+function createFrameMeter(everyMs) {
+  const scanPmt = createPmtScanner();
+  let audio = null;
+  let video = null;
+  let byPid = null;
+  const stream = (s, isVideo) => ({
+    pid: s.pid,
+    codec: s.codec,
+    video: isVideo,
+    info: null,
+    at: -Infinity,
+    parts: null,
+    size: 0,
+  });
+  return {
+    scan(chunk, now) {
+      if (!audio) {
+        const pmt = scanPmt(chunk);
+        if (!pmt) return;
+        audio = pmt.audio.map((a) => stream(a, false));
+        video = pmt.video ? stream(pmt.video, true) : null;
+        byPid = new Map(audio.concat(video ? [video] : []).map((t) => [t.pid, t]));
+      }
+      for (let i = 0; i + 188 <= chunk.length; i += 188) {
+        if (chunk[i] !== 0x47) continue;
+        const t = byPid.get(((chunk[i + 1] & 0x1f) << 8) | chunk[i + 2]);
+        if (!t) continue;
+        const pusi = (chunk[i + 1] & 0x40) !== 0;
+        if (!pusi && !t.parts) continue;
+        const pl = packetPayload(chunk, i);
+        if (!pl) continue;
+        if (pusi) {
+          if (t.parts) readPes(t, now); // the previous PES was shorter than the probe
+          if (now - t.at < everyMs) continue;
+          t.parts = [];
+        }
+        t.parts.push(Buffer.from(pl));
+        t.size += pl.length;
+        if (t.size >= (t.video ? VIDEO_PROBE : AUDIO_PROBE)) readPes(t, now);
+      }
+    },
+    result: () => ({ video: video ? video.info : null, audio: audio ? audio.map((t) => t.info) : null }),
+    complete: () => !!audio && audio.length > 0 && audio.every((t) => t.info) && (!video || !!video.info),
+  };
 }
 
 // CRC-32/MPEG-2 as used by PSI sections (poly 0x04C11DB7, init 0xFFFFFFFF, no reflection, no xor-out).
@@ -399,6 +812,7 @@ module.exports = {
   parseUdpPath,
   allowedHlsUrl,
   parseHlsPath,
+  parseHlsInfoPath,
   parsePlaylist,
   newSegments,
   createPmtScanner,
@@ -407,4 +821,7 @@ module.exports = {
   rewritePmt,
   createAudioFilter,
   createStreamBuffer,
+  audioFrameInfo,
+  videoSequenceInfo,
+  createFrameMeter,
 };

@@ -24,6 +24,7 @@ const BUFFER_BYTES = 24 * 1024 * 1024;
 // the current channel is kept: an idle channel is left as soon as another one starts.
 const IDLE_MS = 10000;
 const UDP_PMT_TIMEOUT_MS = 4000; // max wait for first PMT on a cold /udp?track=n join
+const INFO_WAIT_MS = 4000; // max wait for the PMT on an /info multicast lookup
 // HLS channels with a single audio track (/hls): the stream starts with the newest two segments (~12 s).
 // Init7 publishes segments unevenly, at times 10 s apart, and with one segment the player ran dry (TV test).
 const HLS_START_SEGMENTS = 2;
@@ -40,6 +41,13 @@ const HLS_SEGMENT_TTL = 3000;
 const HLS_PLAYLIST_TTL = 500;
 const HLS_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 const HLS_INFO_BYTES = 64 * 1024; // PAT + PMT sit at the start of every Init7 HLS segment
+// Audio frame headers for Stream info (/measure, /hlsmeasure). A feed reads them only while asked: from the
+// first request until METER_IDLE_MS after the last, each track's header at most every METER_EVERY_MS.
+const METER_EVERY_MS = 1000;
+const METER_IDLE_MS = 30000;
+const METER_WAIT_MS = 2000; // a new meter waits this long for every track's first frame
+// The first frame of each track sits 80 - 400 KB into an HD segment, up to ~600 KB in Full HD (measured).
+const HLS_MEASURE_BYTES = 2 * 1024 * 1024;
 const hlsAgent = new https.Agent({ keepAlive: true });
 const hlsCache = new Map(); // URL -> { waiters } while loading, then { body, finalUrl, bytes, timer } until TTL
 let hlsCacheBytes = 0;
@@ -114,6 +122,8 @@ function openFeed(group, port) {
     pmtWaiters: [],
     clients: new Set(),
     idle: null,
+    meter: null, // audio frame headers while Stream info asks for them, see measure()
+    meterUntil: 0,
   };
   feeds.set(key, feed);
   sock.on('message', (buf) => {
@@ -121,7 +131,12 @@ function openFeed(group, port) {
     feed.packets++;
     stats.bytes += buf.length;
     const data = payload(buf);
-    feed.buffer.push(data, Date.now());
+    const now = Date.now();
+    feed.buffer.push(data, now);
+    if (feed.meter) {
+      if (now > feed.meterUntil) feed.meter = null;
+      else feed.meter.scan(data, now);
+    }
     for (const client of feed.clients) client.send(data);
     if (!feed.pmt) {
       const pmt = feed.pmtScanner(data);
@@ -351,11 +366,27 @@ function handle(req, res) {
     res.end(JSON.stringify(Object.assign({ now: Date.now(), feeds: open, bytesAtMs: BYTES_AT, connections }, stats)));
     return;
   }
+  // Polled while Stream info is open: kept out of the connection log, like /stats.
+  const measureTarget = parseUdpPath(req.url, 'measure');
+  if (measureTarget) {
+    measure(measureTarget, res);
+    return;
+  }
+  const hlsMeasureTarget = core.parseHlsInfoPath(req.url, 'hlsmeasure');
+  if (hlsMeasureTarget) {
+    measureHls(hlsMeasureTarget.url, res);
+    return;
+  }
   const rec = logRequest(req);
   res.on('finish', () => logEnd(rec, 'finished'));
   const infoTarget = parseUdpPath(req.url, 'info');
   if (infoTarget) {
-    describe(infoTarget, req.url, res);
+    describe(infoTarget, res);
+    return;
+  }
+  const hlsInfoTarget = core.parseHlsInfoPath(req.url);
+  if (hlsInfoTarget) {
+    describeHls(hlsInfoTarget.url, res);
     return;
   }
   const hlsTarget = core.parseHlsPath(req.url);
@@ -609,31 +640,16 @@ function describeFromHls(hlsUrl, cb) {
   });
 }
 
-// GET /info/<group>:<port>[?hls=<playlist>]: returns the channel's video and audio streams from
-// its PMT ({ video: { pid, codec }, audio: [...] }). Uses the running feed's cached PMT when
-// available, else joins the multicast group briefly, falling back to a 64 KB HLS Range probe.
-function describe({ group, port }, reqUrl, res) {
-  let hlsUrl = null;
-  try {
-    const raw = new URL(reqUrl, 'http://127.0.0.1').searchParams.get('hls');
-    if (raw && core.allowedHlsUrl(raw)) hlsUrl = raw;
-  } catch (e) {
-    // ignore malformed query
-  }
+// GET /info/<group>:<port>: returns the channel's video and audio streams from its multicast PMT
+// ({ video: { pid, codec }, audio: [...] }). Uses the running feed's cached PMT when available, else
+// joins the multicast group briefly. Multicast only: HLS channels in HLS mode use /hlsinfo instead.
+function describe({ group, port }, res) {
   let closed = false;
   const reply = (result) => {
     if (closed || !result || res.destroyed) return;
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
     res.end(JSON.stringify(result));
   };
-  // A failed multicast lookup falls back to the HLS Range probe when the app passed the playlist.
-  const answer = (result, allowHlsFallback) => {
-    if (closed || !result) return;
-    if (allowHlsFallback && hlsUrl)
-      describeFromHls(hlsUrl, (err, hlsInfo) => reply(!err && hlsInfo ? hlsInfo : result));
-    else reply(result);
-  };
-  const waitMs = hlsUrl ? 2000 : 4000;
   const feed = feeds.get(group + ':' + port);
   if (feed && feed.pmt) {
     reply(feed.pmt);
@@ -642,8 +658,8 @@ function describe({ group, port }, reqUrl, res) {
   if (feed) {
     // The channel is joined but no PMT has arrived yet: wait for the feed's own PMT instead of joining
     // the group a second time.
-    const cancel = waitForPmt(feed, waitMs, (pmt, reason) =>
-      answer(pmt || { audio: null, video: null, error: reason || 'feed closed' }, !pmt),
+    const cancel = waitForPmt(feed, INFO_WAIT_MS, (pmt, reason) =>
+      reply(pmt || { audio: null, video: null, error: reason || 'feed closed' }),
     );
     res.on('close', () => {
       closed = true;
@@ -655,7 +671,7 @@ function describe({ group, port }, reqUrl, res) {
   const scan = createPmtScanner();
   let size = 0;
   let done = false;
-  const finish = (result, allowHlsFallback) => {
+  const finish = (result) => {
     if (done) return;
     done = true;
     clearTimeout(timer);
@@ -665,26 +681,107 @@ function describe({ group, port }, reqUrl, res) {
       // socket may never have joined
     }
     sock.close();
-    answer(result, allowHlsFallback);
+    reply(result);
   };
-  const timer = setTimeout(() => finish({ audio: null, video: null, error: 'timeout' }, true), waitMs);
+  const timer = setTimeout(() => finish({ audio: null, video: null, error: 'timeout' }), INFO_WAIT_MS);
   res.on('close', () => {
     closed = true;
-    finish(null, false);
+    finish(null);
   });
   sock.on('message', (buf) => {
     size += buf.length;
     const info = scan(payload(buf));
-    if (info) finish(info, false);
-    else if (size > 4e6) finish({ audio: null, video: null, error: 'no PMT found' }, true);
+    if (info) finish(info);
+    else if (size > 4e6) finish({ audio: null, video: null, error: 'no PMT found' });
   });
-  sock.on('error', (e) => finish({ audio: null, video: null, error: String(e) }, true));
+  sock.on('error', (e) => finish({ audio: null, video: null, error: String(e) }));
   sock.bind({ port, address: group, exclusive: false }, () => {
     try {
       sock.addMembership(group);
     } catch (e) {
-      finish({ audio: null, video: null, error: 'addMembership: ' + e }, true);
+      finish({ audio: null, video: null, error: 'addMembership: ' + e });
     }
+  });
+}
+
+// GET /hlsinfo?url=<playlist>: the same answer as /info, from a 64 KB Range probe of the newest HLS
+// segment ({ ..., source: 'hls' }; PIDs are null because HLS remuxes them). Never joins multicast.
+function describeHls(url, res) {
+  let closed = false;
+  res.on('close', () => {
+    closed = true;
+  });
+  describeFromHls(url, (err, info) => {
+    if (closed || res.destroyed) return;
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+    res.end(JSON.stringify(info || { audio: null, video: null, error: String((err && err.message) || err) }));
+  });
+}
+
+function replyJson(res, body) {
+  if (res.destroyed || res.headersSent) return;
+  res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
+  res.end(JSON.stringify(body));
+}
+
+// GET /measure/<group>:<port>: the audio frame headers of a channel that is playing over multicast,
+// { audio: [{ format, layout, kbps, hz } | null], source: 'multicast' } in PMT order. Never joins a group:
+// the feed reads the headers from the packets it receives anyway, for METER_IDLE_MS after each request.
+function measure({ group, port }, res) {
+  const feed = feeds.get(group + ':' + port);
+  if (!feed) return replyJson(res, { audio: null, error: 'not playing' });
+  const started = Date.now();
+  feed.meterUntil = started + METER_IDLE_MS;
+  if (!feed.meter) feed.meter = core.createFrameMeter(METER_EVERY_MS);
+  const check = () => {
+    const meter = feed.meter;
+    if (meter && !meter.complete() && Date.now() - started < METER_WAIT_MS && feeds.get(feed.key) === feed) {
+      setTimeout(check, 100);
+      return;
+    }
+    const result = meter ? meter.result() : { audio: null };
+    replyJson(res, Object.assign(result, { source: 'multicast' }, result.audio ? {} : { error: 'no PMT yet' }));
+  };
+  check();
+}
+
+let hlsMeasured = null; // { seg, result } of the last measured HLS segment: a segment is measured once
+
+// GET /hlsmeasure?url=<playlist>: the same answer for HLS, from the start of the newest segment (Range,
+// until every track has a frame, at most HLS_MEASURE_BYTES). Never joins multicast.
+function measureHls(url, res) {
+  fetchShared(url, 1024 * 1024, HLS_PLAYLIST_TTL, (err, body, finalUrl) => {
+    if (err) return replyJson(res, { audio: null, error: String(err.message || err) });
+    const urls = core.parsePlaylist(body.toString('utf8'), finalUrl);
+    if (!urls.length) return replyJson(res, { audio: null, error: 'empty playlist' });
+    const seg = urls[urls.length - 1];
+    if (hlsMeasured && hlsMeasured.seg === seg) return replyJson(res, hlsMeasured.result);
+    const meter = core.createFrameMeter(Infinity);
+    let rem = Buffer.alloc(0);
+    httpsGet(
+      seg,
+      {
+        range: 'bytes=0-' + (HLS_MEASURE_BYTES - 1),
+        maxBytes: HLS_MEASURE_BYTES + 1, // a full 206 answer ends normally; a server ignoring Range stops here
+        onData(d) {
+          const buf = rem.length ? Buffer.concat([rem, d]) : d;
+          const aligned = buf.length - (buf.length % 188);
+          if (aligned > 0) meter.scan(buf.subarray(0, aligned), 0);
+          rem = aligned < buf.length ? Buffer.from(buf.subarray(aligned)) : Buffer.alloc(0);
+          return meter.complete() ? true : null;
+        },
+      },
+      (segErr) => {
+        const result = Object.assign(meter.result(), { source: 'hls' });
+        if (!result.audio) {
+          return replyJson(res, { audio: null, error: String((segErr && segErr.message) || 'no PMT found') });
+        }
+        // A segment read to its end without a frame of every track is still its full answer; a failed
+        // read is measured again on the next request.
+        if (!segErr || meter.complete()) hlsMeasured = { seg, result };
+        replyJson(res, result);
+      },
+    );
   });
 }
 

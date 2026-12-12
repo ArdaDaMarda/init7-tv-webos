@@ -1,10 +1,11 @@
 // Options menu for live TV (the LG AI Magic Remote has no colour or INFO keys).
-// Includes audio track selection, previous channel and stream info.
+// Includes audio track selection, previous channel, the delivery preference and stream info.
 import { actions } from './actions.js';
 import { banner } from './banner.js';
 import { channels } from './channels.js';
 import { APP_VERSION } from './config.js';
 import { player } from './player.js';
+import { frameText, videoText } from './measure-text.js';
 import { labelText } from './tracks.js';
 import { KEY as K, esc } from './util.js';
 
@@ -12,15 +13,64 @@ const root = document.getElementById('menu');
 const VIA_LABELS = {
   hls: 'HLS',
   'relay-hls': 'HLS (relay audio)',
-  'relay-fallback': 'Multicast (HLS fallback)',
-  relay: 'Multicast (relay)',
+  relay: 'Multicast',
 };
+
+const RETRY_REASONS = {
+  error: 'playback error',
+  ended: 'stream ended',
+  stalled: 'stalled',
+  'relay unavailable': 'relay not running',
+};
+
+// "3 · last: stalled, 2 min ago" for the stream info, or "0".
+function retrySummary(info) {
+  if (!info.retries || !info.lastRetry) return '0';
+  const s = Math.max(0, Math.round((Date.now() - info.lastRetry.time) / 1000));
+  const ago = s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+  const reason = RETRY_REASONS[info.lastRetry.reason] || info.lastRetry.reason;
+  return `${info.retries} · last: ${reason}, ${ago}`;
+}
 
 let mode = 'main'; // 'main' | 'audio' | 'info'
 let items = [];
 let focus = 0;
 let mainFocus = 0;
 let timer = 0;
+
+// Stream info's measured values, read by the relay from the stream: the video's size, scan and frame rate
+// ("1920×1080i50") in the Video row, the playing track's audio frame header in the "Measured" row. Measured on opening the page
+// and every MEASURE_MS while it stays open.
+const MEASURE_MS = 5000;
+let measured = null; // { video, audio } texts of the last answer, null while the first one is pending
+let measureTimer = 0;
+let measureRun = 0; // answers of an earlier run (page closed or reopened) are ignored
+
+function startMeasure() {
+  stopMeasure();
+  measured = null;
+  if (!player.canMeasure()) return;
+  const run = measureRun;
+  const step = () => {
+    player.measure().then(
+      (m) => done({ video: videoText(m.video), audio: m.audio ? frameText(m.audio) : 'no audio frame found' }),
+      () => done({ video: '', audio: '–' }),
+    );
+  };
+  const done = (texts) => {
+    if (run !== measureRun) return;
+    measured = texts;
+    if (mode === 'info' && visible()) render();
+    measureTimer = setTimeout(step, MEASURE_MS);
+  };
+  step();
+}
+
+function stopMeasure() {
+  measureRun++;
+  clearTimeout(measureTimer);
+  measureTimer = 0;
+}
 
 function mainItems() {
   const ch = player.current();
@@ -55,6 +105,19 @@ function mainItems() {
   list.push(
     { html: 'Programme details', close: true, act: () => banner.show(ch, { expanded: true }) },
     { html: 'TV guide', close: true, act: () => actions.openGuide() },
+  );
+  // Delivery preference: only on the TV, where the relay can play multicast.
+  if (window.PalmServiceBridge) {
+    const on = player.preferMulticast();
+    list.push({
+      html: `Prefer multicast: <span class="m-sub">${on ? 'On' : 'Off'}</span>`,
+      act() {
+        player.setPreferMulticast(!on);
+        actions.toast(on ? 'HLS where available' : 'Multicast for all channels');
+      },
+    });
+  }
+  list.push(
     {
       html: 'Reload stream',
       close: true,
@@ -87,12 +150,16 @@ function infoRows() {
   const info = player.streamInfo();
   if (!info) return [['Status', 'No active stream']];
   const res = info.width && info.height ? `${info.width}×${info.height}` : '';
-  const videoVal = [res, info.videoCodec].filter(Boolean).join(' · ') || '–';
+  // The stream's own size with scan and rate once measured; until then (and on desktop) the decoder's size.
+  const size = (measured && measured.video) || res;
+  const videoVal = [size, info.videoCodec].filter(Boolean).join(' · ') || '–';
   const rows = [
     ['Delivery', VIA_LABELS[info.via] || info.via],
     ['Video', videoVal],
     ['Audio', info.audio || '–'],
+    ...(player.canMeasure() ? [['Measured', measured === null ? 'measuring…' : measured.audio]] : []),
     ['Last start', info.runningMs !== null ? `${(info.runningMs / 1000).toFixed(2)} s` : '–'],
+    ['Retries', retrySummary(info)],
     ['Stream', info.stream],
     ['App', `v${APP_VERSION}`],
   ];
@@ -108,6 +175,8 @@ function buildItems(m) {
 function setMode(m, keepMainFocus = false) {
   if (mode === 'main' && m !== 'main') mainFocus = focus;
   mode = m;
+  if (m === 'info') startMeasure();
+  else stopMeasure();
   items = buildItems(m);
   focus =
     m === 'audio'
@@ -154,6 +223,7 @@ function render() {
 
 function hide() {
   clearTimeout(timer);
+  stopMeasure();
   root.classList.add('hidden');
 }
 

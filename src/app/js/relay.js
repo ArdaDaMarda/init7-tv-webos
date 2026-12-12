@@ -51,7 +51,12 @@ export const relay = {
   // An HLS channel with only audio track `track` (index in the stream), fetched and filtered by the relay.
   hlsUrl: (playlist, track) =>
     'http://127.0.0.1:' + port + '/hls?track=' + track + '&url=' + encodeURIComponent(playlist),
-  infoUrl: (group, hlsUrl) =>
-    'http://127.0.0.1:' + port + '/info/' + group + (hlsUrl ? '?hls=' + encodeURIComponent(hlsUrl) : ''),
+  // Track and codec info from the multicast PMT (joins the group briefly if it is not playing).
+  infoUrl: (group) => 'http://127.0.0.1:' + port + '/info/' + group,
+  // The same info from the newest HLS segment of `playlist`, without touching multicast.
+  hlsInfoUrl: (playlist) => 'http://127.0.0.1:' + port + '/hlsinfo?url=' + encodeURIComponent(playlist),
+  // Audio frame headers of a channel playing over multicast (Stream info), and the same for HLS.
+  measureUrl: (group) => 'http://127.0.0.1:' + port + '/measure/' + group,
+  hlsMeasureUrl: (playlist) => 'http://127.0.0.1:' + port + '/hlsmeasure?url=' + encodeURIComponent(playlist),
   statsUrl: () => 'http://127.0.0.1:' + port + '/stats',
 };

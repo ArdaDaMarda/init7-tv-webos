@@ -42,7 +42,7 @@ AUDIO_TYPES = {0x03: 'MP2', 0x04: 'MP2', 0x0F: 'AAC', 0x11: 'AAC', 0x81: 'AC-3',
 AC3_CHANNELS = ['mono', 'dual mono', 'stereo', 'stereo', '5.1', '5.1', None, None]
 AC3_SERVICE = [None, 'music-effects', 'description', 'clear', None, None, None, None]
 ISO639_AUDIO_TYPE = [None, None, 'clear', 'description']
-SUPPLEMENTARY_EDITORIAL = {1: 'description', 2: 'clear', 3: 'spoken-subtitles', 0x17: 'clear'}
+SUPPLEMENTARY_EDITORIAL = {1: 'description', 2: 'clear', 3: 'spoken-subtitles'}  # 0x17-0x1f: user defined
 
 PURPOSE_TEXT = {
     'description': 'Audio description',
@@ -333,7 +333,7 @@ def interpret_audio(es):
                 a['lang'] = b[0:3].decode('latin1')
             t = ISO639_AUDIO_TYPE[b[3]] if b[3] < len(ISO639_AUDIO_TYPE) else None
             a['purpose'] = a['purpose'] or t
-        elif tag in (0x6A, 0x7A) and len(b) >= 2 and b[0] & 0x80 and b[1]:
+        elif tag in (0x6A, 0x7A) and len(b) >= 2 and b[0] & 0x80:
             a['codec'] = 'AC-3' if tag == 0x6A else 'E-AC-3'
             a['channels'] = AC3_CHANNELS[b[1] & 0x07]
             a['purpose'] = a['purpose'] or AC3_SERVICE[(b[1] >> 3) & 0x07]
@@ -349,8 +349,6 @@ def interpret_audio(es):
                 a['supplementary']['lang'] = supp_lang
     if supp_lang:
         a['lang'] = supp_lang
-    if not a['purpose'] and re.match(r'^(nar|qad)$', a['lang'], re.I):
-        a['purpose'] = 'description'
     return a if a['codec'] else None
 
 
@@ -453,14 +451,23 @@ def sps_info(codec, es):
             if rate:
                 info['fps'] = rate
             return info
+        vps_fps = None  # HEVC: the VPS comes before the SPS
         for m in re.finditer(b'\x00\x00\x01', es):
             k = m.end()
             if k + 4 >= len(es):
                 break
             if codec == 'H.264' and es[k] & 0x1F == 7:
                 return _h264_sps(unescape(es[k + 1 : k + 300]))
+            if codec == 'HEVC' and (es[k] >> 1) & 0x3F == 32:
+                try:
+                    vps_fps = _hevc_vps_fps(unescape(es[k + 2 : k + 200]))
+                except (IndexError, ValueError):
+                    vps_fps = None
             if codec == 'HEVC' and (es[k] >> 1) & 0x3F == 33:
-                return _hevc_sps(unescape(es[k + 2 : k + 400]))
+                info = _hevc_sps(unescape(es[k + 2 : k + 400]))
+                if vps_fps:
+                    info['fps'] = vps_fps
+                return info
     except (IndexError, ValueError):
         pass
     return {}
@@ -539,16 +546,14 @@ def _h264_sps(d):
     return info
 
 
-def _hevc_sps(d):
-    r = Bits(d)
-    r.u(4)
-    sub = r.u(3)
-    r.u(1)
+def _hevc_profile(r, sub):
+    """profile_tier_level(1, sub): tier, profile, source flags (scan), level."""
     r.u(2)
     tier = r.u(1)
     profile = r.u(5)
     r.u(32)
-    r.u(48)
+    prog, inter = r.u(1), r.u(1)
+    r.u(46)
     level = r.u(8)
     flags = [(r.u(1), r.u(1)) for _ in range(sub)]
     if sub:
@@ -559,6 +564,37 @@ def _hevc_sps(d):
             r.u(88)
         if lv:
             r.u(8)
+    # 1/0 progressive, 0/1 interlaced as stated; 0/0 unknown and 1/1 per picture: no scan.
+    progressive = True if prog and not inter else False if inter and not prog else None
+    return tier, profile, progressive, level
+
+
+def _hevc_vps_fps(d):
+    """Frame rate from the VPS's optional timing info, or None."""
+    r = Bits(d)
+    sub = (d[1] >> 1) & 7
+    r.u(32)
+    _hevc_profile(r, sub)
+    ordering = r.u(1)
+    for _ in range(0 if ordering else sub, sub + 1):
+        r.ue()
+        r.ue()
+        r.ue()
+    max_layer_id = r.u(6)
+    for _ in range(r.ue()):
+        r.u(max_layer_id + 1)
+    if not r.u(1):
+        return None
+    units, scale = r.u(32), r.u(32)
+    return round(scale / units, 3) if units else None
+
+
+def _hevc_sps(d):
+    r = Bits(d)
+    r.u(4)
+    sub = r.u(3)
+    r.u(1)
+    tier, profile, progressive, level = _hevc_profile(r, sub)
     r.ue()
     chroma = r.ue()
     if chroma == 3:
@@ -575,6 +611,7 @@ def _hevc_sps(d):
         'width': w,
         'height': h,
         'bit_depth': depth,
+        'progressive': progressive,
         'profile': HEVC_PROFILES.get(profile, str(profile)),
         'tier': 'High' if tier else 'Main',
         'level': level / 30,
@@ -626,7 +663,9 @@ def frame_info(codec, es):
                     frmsiz = (((es[i + 2] & 7) << 8) | es[i + 3]) + 1
                     fscod = b >> 6
                     blocks = [1, 2, 3, 6][(b >> 4) & 3] if fscod != 3 else 6
-                    hz = [48000, 44100, 32000, 24000][fscod if fscod != 3 else 3]
+                    hz = [48000, 44100, 32000][fscod] if fscod != 3 else [24000, 22050, 16000, 0][(b >> 4) & 3]
+                    if not hz:
+                        return {}
                     kbps = round(frmsiz * 2 * 8 * hz / (blocks * 256) / 1000)
                     return {'format': 'E-AC-3', 'layout': _layout(acmod, lfe), 'kbps': kbps, 'hz': hz}
                 i = es.find(b'\x0b\x77', i + 1)
@@ -828,7 +867,7 @@ def video_text(v):
         if v.get('level'):
             s += ' @%s' % (('%.1f' % v['level']).rstrip('0').rstrip('.') if isinstance(v['level'], float) else v['level'])
     if v.get('width'):
-        scan = 'p' if v.get('progressive', True) else 'i'
+        scan = {True: 'p', False: 'i'}.get(v.get('progressive'), '')  # '' = scan not signalled
         fps = v.get('fps')
         if fps and scan == 'i':
             fps *= 2  # fields per second, as in "1080i50"
