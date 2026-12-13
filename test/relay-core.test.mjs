@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 // The relay runs as a CommonJS webOS service.
 const require = createRequire(import.meta.url);
-const { payload, parseUdpPath } = require('../src/service/relay-core.js');
+const { createPacketAligner, payload, parseUdpPath } = require('../src/service/relay-core.js');
 
 test('parseUdpPath accepts /udp/<ipv4>:<port>', () => {
   assert.deepEqual(parseUdpPath('/udp/233.50.230.26:5000'), { group: '233.50.230.26', port: 5000 });
@@ -27,6 +27,17 @@ test('parseUdpPath rejects anything else', () => {
   ]) {
     assert.equal(parseUdpPath(url), null, url);
   }
+});
+
+test('createPacketAligner returns whole packets and carries the rest over', () => {
+  const data = Buffer.from(Array.from({ length: 188 * 3 }, (_, i) => i % 251));
+  const align = createPacketAligner();
+  const out = [data.subarray(0, 100), data.subarray(100, 400), data.subarray(400)].map((d) => align(d));
+  assert.deepEqual(
+    out.map((d) => d.length),
+    [0, 376, 188],
+  );
+  assert.deepEqual(Buffer.concat(out), data);
 });
 
 test('payload passes raw MPEG-TS through and strips RTP headers', () => {

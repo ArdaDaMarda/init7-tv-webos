@@ -145,6 +145,18 @@ function pmtPidFromPat(pat) {
   return -1;
 }
 
+// Cuts an HTTP download of an MPEG-TS file into whole packets: each call returns the packets completed by
+// `data` (may be empty) and keeps the rest for the next call.
+function createPacketAligner() {
+  let rem = Buffer.alloc(0);
+  return (data) => {
+    const buf = rem.length ? Buffer.concat([rem, data]) : data;
+    const end = buf.length - (buf.length % 188);
+    rem = Buffer.from(buf.subarray(end));
+    return buf.subarray(0, end);
+  };
+}
+
 // Incremental PAT/PMT scanner for a live MPEG-TS stream (one UDP datagram at a time).
 // Feed chunks to `scan(chunk)`; returns `{ video, audio }` once a complete, valid PMT is seen, else null.
 function createPmtScanner() {
@@ -856,6 +868,7 @@ module.exports = {
   parseHlsInfoPath,
   parsePlaylist,
   newSegments,
+  createPacketAligner,
   createPmtScanner,
   parsePmt,
   crc32,

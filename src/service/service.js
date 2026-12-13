@@ -176,7 +176,7 @@ function openFeed(group, port) {
   });
   sock.on('error', (e) => {
     stats.lastError = String(e);
-    closeFeed(feed, 'error');
+    closeFeed(feed, stats.lastError);
   });
   // Binding to the group address keeps other groups on the same port out of this socket.
   sock.bind({ port, address: group, exclusive: false }, () => {
@@ -190,7 +190,7 @@ function openFeed(group, port) {
       sock.addMembership(group);
     } catch (e) {
       stats.lastError = 'addMembership: ' + e;
-      closeFeed(feed, 'join failed');
+      closeFeed(feed, stats.lastError);
     }
   });
   watchSilence(feed);
@@ -677,22 +677,13 @@ function serveHls(target, req, res, rec) {
 // stopping as soon as the PMT is parsed (even if a server ignores Range and answers 200).
 function probeHlsSegment(segUrl, cb) {
   const scan = createPmtScanner();
-  let rem = Buffer.alloc(0);
+  const align = core.createPacketAligner();
   httpsGet(
     segUrl,
     {
       range: 'bytes=0-' + (HLS_INFO_BYTES - 1),
       maxBytes: HLS_INFO_BYTES,
-      onData(d) {
-        const buf = rem.length ? Buffer.concat([rem, d]) : d;
-        const aligned = buf.length - (buf.length % 188);
-        if (aligned > 0) {
-          const info = scan(buf.subarray(0, aligned));
-          if (info) return info;
-        }
-        rem = aligned < buf.length ? Buffer.from(buf.subarray(aligned)) : Buffer.alloc(0);
-        return null;
-      },
+      onData: (d) => scan(align(d)),
     },
     (err, info) => cb(err || (!info ? new Error('no PMT found') : null), info || null),
   );
@@ -714,7 +705,9 @@ function describeFromHls(hlsUrl, cb) {
 
 // GET /info/<group>:<port>: returns the channel's video and audio streams from its multicast PMT
 // ({ video: { pid, codec }, audio: [...] }). Uses the running feed's cached PMT when available, else
-// joins the multicast group briefly. Multicast only: HLS channels in HLS mode use /hlsinfo instead.
+// waits for the feed's first one. A channel that isn't playing is joined for it like any other feed, and
+// left again after IDLE_MS, or at once while another channel plays. Multicast only: HLS channels in HLS mode
+// use /hlsinfo instead.
 function describe({ group, port }, res) {
   let closed = false;
   const reply = (result) => {
@@ -722,57 +715,17 @@ function describe({ group, port }, res) {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
     res.end(JSON.stringify(result));
   };
-  const feed = feeds.get(group + ':' + port);
-  if (feed && feed.pmt) {
+  const feed = feeds.get(group + ':' + port) || openFeed(group, port);
+  if (feed.pmt) {
     reply(feed.pmt);
     return;
   }
-  if (feed) {
-    // The channel is joined but no PMT has arrived yet: wait for the feed's own PMT instead of joining
-    // the group a second time.
-    const cancel = waitForPmt(feed, INFO_WAIT_MS, (pmt, reason) =>
-      reply(pmt || { audio: null, video: null, error: reason || 'feed closed' }),
-    );
-    res.on('close', () => {
-      closed = true;
-      cancel();
-    });
-    return;
-  }
-  const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
-  const scan = createPmtScanner();
-  let size = 0;
-  let done = false;
-  const finish = (result) => {
-    if (done) return;
-    done = true;
-    clearTimeout(timer);
-    try {
-      sock.dropMembership(group);
-    } catch (e) {
-      // socket may never have joined
-    }
-    sock.close();
-    reply(result);
-  };
-  const timer = setTimeout(() => finish({ audio: null, video: null, error: 'timeout' }), INFO_WAIT_MS);
+  const cancel = waitForPmt(feed, INFO_WAIT_MS, (pmt, reason) =>
+    reply(pmt || { audio: null, video: null, error: reason || 'feed closed' }),
+  );
   res.on('close', () => {
     closed = true;
-    finish(null);
-  });
-  sock.on('message', (buf) => {
-    size += buf.length;
-    const info = scan(payload(buf));
-    if (info) finish(info);
-    else if (size > 4e6) finish({ audio: null, video: null, error: 'no PMT found' });
-  });
-  sock.on('error', (e) => finish({ audio: null, video: null, error: String(e) }));
-  sock.bind({ port, address: group, exclusive: false }, () => {
-    try {
-      sock.addMembership(group);
-    } catch (e) {
-      finish({ audio: null, video: null, error: 'addMembership: ' + e });
-    }
+    cancel();
   });
 }
 
@@ -829,17 +782,14 @@ function measureHls(url, res) {
     const seg = urls[urls.length - 1];
     if (hlsMeasured && hlsMeasured.seg === seg) return replyJson(res, hlsMeasured.result);
     const meter = core.createFrameMeter(Infinity);
-    let rem = Buffer.alloc(0);
+    const align = core.createPacketAligner();
     httpsGet(
       seg,
       {
         range: 'bytes=0-' + (HLS_MEASURE_BYTES - 1),
         maxBytes: HLS_MEASURE_BYTES + 1, // a full 206 answer ends normally; a server ignoring Range stops here
         onData(d) {
-          const buf = rem.length ? Buffer.concat([rem, d]) : d;
-          const aligned = buf.length - (buf.length % 188);
-          if (aligned > 0) meter.scan(buf.subarray(0, aligned), 0);
-          rem = aligned < buf.length ? Buffer.from(buf.subarray(aligned)) : Buffer.alloc(0);
+          meter.scan(align(d), 0);
           return meter.complete() ? true : null;
         },
       },

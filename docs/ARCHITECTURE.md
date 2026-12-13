@@ -62,7 +62,7 @@ alive. Pure helpers (PMT parsing, CRC-32, audio filter, stream buffer, video and
 | `/udp/<group>:<port>` | The multicast stream, starting with a burst of the last 6 s |
 | `/udp/<group>:<port>?track=<n>` | The same with only audio track n (PMT rewritten; `502` if missing) |
 | `/hls?track=<n>&url=<playlist>` | An HLS channel as one endless MPEG-TS stream with only track n |
-| `/info/<group>:<port>` | Video codec and audio tracks from the running feed's cached PMT, else a brief multicast join, as JSON |
+| `/info/<group>:<port>` | Video codec and audio tracks from the channel's feed, as JSON; a channel that isn't playing is joined for it and left after 10 s (at once while another plays) |
 | `/hlsinfo?url=<playlist>` | The same from a 64 KB `Range` probe of the newest HLS segment (`source: 'hls'`, no PIDs); never joins multicast |
 | `/measure/<group>:<port>` | What a playing channel's stream carries: `video` (`{ codec, width, height, scan, fps }` from the sequence header / SPS) and `audio` (`{ format, layout, kbps, hz }` per track, PMT order); never joins |
 | `/hlsmeasure?url=<playlist>` | The same from the newest HLS segment (`Range`, until every stream has been read, ≤ 2 MB) |

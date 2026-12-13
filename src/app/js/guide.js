@@ -54,6 +54,13 @@ export function programmeNotice(p, now = Date.now()) {
   return `“${p.title}” starts ${day(p.start)} at ${hhmm(p.start)}`;
 }
 
+// Position of the active filter in the bar.
+const tabBarIdx = () =>
+  Math.max(
+    0,
+    BAR.findIndex((b) => b.kind === 'tab' && b.key === tab),
+  );
+
 function renderToolbar() {
   const atNow = isAtNow();
   const tabsHtml = BAR.filter((b) => b.kind === 'tab')
@@ -193,10 +200,7 @@ function setTab(nextTab, persist = true) {
   const current = player.current();
   row = Math.max(0, current ? list.findIndex((c) => c.id === current.id) : 0);
   top = Math.max(0, Math.min(row - Math.floor(ROWS / 2), Math.max(0, list.length - ROWS)));
-  barIdx = Math.max(
-    0,
-    BAR.findIndex((b) => b.kind === 'tab' && b.key === tab),
-  );
+  barIdx = tabBarIdx();
   if (!list.length) inBar = true;
 }
 
@@ -234,6 +238,27 @@ function jumpTo(t) {
   render();
 }
 
+// Back to the grid at the current time; without channels the focus stays in the bar.
+function jumpToNow() {
+  inBar = !list.length;
+  jumpTo(Date.now());
+}
+
+function jumpToNextDay() {
+  jumpTo(Math.min(cursor + 24 * 3600000, maxTime()));
+}
+
+// Moves up by `rows`, from the first row into the bar.
+function moveUp(rows) {
+  if (row > 0) {
+    moveRow(-rows);
+    return;
+  }
+  inBar = true;
+  barIdx = tabBarIdx();
+  render();
+}
+
 function activateBar(idx) {
   const item = BAR[idx];
   if (!item) return;
@@ -243,10 +268,9 @@ function activateBar(idx) {
     inBar = !list.length;
     render();
   } else if (item.key === 'now') {
-    inBar = !list.length;
-    jumpTo(Date.now());
+    jumpToNow();
   } else if (item.key === 'nextday') {
-    jumpTo(Math.min(cursor + 24 * 3600000, maxTime()));
+    jumpToNextDay();
   }
 }
 
@@ -289,6 +313,62 @@ grid.addEventListener('click', (e) => {
   }
 });
 
+function barKey(k) {
+  switch (k) {
+    case K.LEFT:
+      barIdx = (barIdx + BAR.length - 1) % BAR.length;
+      render();
+      break;
+    case K.RIGHT:
+      barIdx = (barIdx + 1) % BAR.length;
+      render();
+      break;
+    case K.DOWN:
+      if (list.length) {
+        inBar = false;
+        render();
+      }
+      break;
+    case K.UP:
+      break;
+    case K.OK:
+      activateBar(barIdx);
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
+function gridKey(k) {
+  switch (k) {
+    case K.UP:
+      moveUp(1);
+      break;
+    case K.DOWN:
+      moveRow(1);
+      break;
+    case K.CH_UP:
+      moveUp(ROWS);
+      break;
+    case K.CH_DOWN:
+      moveRow(ROWS);
+      break;
+    case K.LEFT:
+      moveTime(-1);
+      break;
+    case K.RIGHT:
+      moveTime(1);
+      break;
+    case K.OK:
+      activate(row, cursor);
+      break;
+    default:
+      return false;
+  }
+  return true;
+}
+
 const visible = () => !root.classList.contains('hidden');
 
 export const guide = {
@@ -314,106 +394,22 @@ export const guide = {
     }
   },
   onKey(k) {
-    if (inBar) {
-      switch (k) {
-        case K.LEFT:
-          barIdx = (barIdx + BAR.length - 1) % BAR.length;
-          render();
-          break;
-        case K.RIGHT:
-          barIdx = (barIdx + 1) % BAR.length;
-          render();
-          break;
-        case K.DOWN:
-          if (list.length) {
-            inBar = false;
-            render();
-          }
-          break;
-        case K.UP:
-          break;
-        case K.OK:
-          activateBar(barIdx);
-          break;
-        case K.YELLOW:
-          inBar = !list.length;
-          jumpTo(Date.now());
-          break;
-        case K.GREEN:
-          jumpTo(Math.min(cursor + 24 * 3600000, maxTime()));
-          break;
-        case K.GUIDE:
-        case K.BLUE:
-        case K.BACK:
-          if (!isAtNow()) {
-            inBar = !list.length;
-            jumpTo(Date.now());
-          } else {
-            hide();
-          }
-          break;
-        default:
-          return false;
-      }
-      return true;
-    }
-
     switch (k) {
-      case K.UP:
-        if (row === 0) {
-          inBar = true;
-          barIdx = Math.max(
-            0,
-            BAR.findIndex((b) => b.kind === 'tab' && b.key === tab),
-          );
-          render();
-        } else {
-          moveRow(-1);
-        }
-        break;
-      case K.DOWN:
-        moveRow(1);
-        break;
-      case K.CH_UP:
-        if (row === 0) {
-          inBar = true;
-          barIdx = Math.max(
-            0,
-            BAR.findIndex((b) => b.kind === 'tab' && b.key === tab),
-          );
-          render();
-        } else {
-          moveRow(-ROWS);
-        }
-        break;
-      case K.CH_DOWN:
-        moveRow(ROWS);
-        break;
-      case K.LEFT:
-        moveTime(-1);
-        break;
-      case K.RIGHT:
-        moveTime(1);
-        break;
       case K.YELLOW:
-        jumpTo(Date.now());
-        break;
+        jumpToNow();
+        return true;
       case K.GREEN:
-        jumpTo(Math.min(cursor + 24 * 3600000, maxTime()));
-        break;
-      case K.OK:
-        activate(row, cursor);
-        break;
+        jumpToNextDay();
+        return true;
       case K.GUIDE:
       case K.BLUE:
       case K.BACK:
         // First press returns to "now"; pressing again while there closes the guide.
-        if (!isAtNow()) jumpTo(Date.now());
+        if (!isAtNow()) jumpToNow();
         else hide();
-        break;
+        return true;
       default:
-        return false;
+        return inBar ? barKey(k) : gridKey(k);
     }
-    return true;
   },
 };

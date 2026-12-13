@@ -126,26 +126,6 @@ body.guide-open #video {
   font-size: 19px;
   text-align: center;
 }
-.key.dot {
-  width: 40px;
-  min-width: 0;
-  height: 24px;
-  padding: 0;
-  vertical-align: -4px;
-}
-.key.red {
-  background: #d0343c;
-}
-.key.green {
-  background: #2f9e44;
-}
-.key.yellow {
-  background: #e0ac00;
-}
-.key.blue {
-  background: #2f6fd6;
-}
-
 /* ---- Info banner ---- */
 #banner {
   position: absolute;

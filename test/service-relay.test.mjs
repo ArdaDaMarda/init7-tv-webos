@@ -218,6 +218,20 @@ test('a playing feed whose packets stop joins its group again and drops the old 
   }
 });
 
+// The /stats entry of one joined channel, undefined when it is not joined.
+async function feedStats(channel) {
+  const st = await new Promise((resolve, reject) => {
+    http
+      .get({ host: '127.0.0.1', port, path: '/stats', agent: false }, (res) => {
+        let body = '';
+        res.on('data', (d) => (body += d));
+        res.on('end', () => resolve(JSON.parse(body)));
+      })
+      .on('error', reject);
+  });
+  return st.feeds.find((f) => f.channel === channel);
+}
+
 test('/info scans incrementally and answers on the datagram where the PMT arrives', async () => {
   const beforeCount = sockets.length;
   const resPromise = new Promise((resolve, reject) => {
@@ -231,7 +245,7 @@ test('/info scans incrementally and answers on the datagram where the PMT arrive
   });
   await until(() => sockets.length > beforeCount, 'info UDP socket');
   const sock = sockets[sockets.length - 1];
-  // Only 2 datagrams (not 20): PAT then PMT -> immediate JSON reply and socket close.
+  // Only 2 datagrams (not 20): PAT then PMT -> immediate JSON reply.
   sock.emit('message', pat);
   sock.emit('message', pmt);
   const json = await resPromise;
@@ -243,10 +257,16 @@ test('/info scans incrementally and answers on the datagram where the PMT arrive
       [274, 'eng'],
     ],
   );
-  assert.equal(sock.closed, true);
+  // Nothing else plays: the channel stays joined but idle, so a second /info needs no new join.
+  const feed = await feedStats('233.50.230.50:5000');
+  assert.equal(feed.idle, true);
+  assert.equal(feed.clients, 0);
 });
 
-test('/info closes its UDP socket right away when the client disconnects early', async () => {
+test('/info leaves the channel right away when the client disconnects while another channel plays', async () => {
+  const playing = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.52:5000' }, (res) => res.resume());
+  playing.on('error', () => {});
+  await until(async () => ((await feedStats('233.50.230.52:5000')) || {}).clients === 1, 'playing channel');
   const beforeCount = sockets.length;
   const req = http.get({ host: '127.0.0.1', port, path: '/info/233.50.230.51:5000', agent: false }, () => {});
   req.on('error', () => {});
@@ -255,7 +275,8 @@ test('/info closes its UDP socket right away when the client disconnects early',
   assert.equal(sock.closed, false);
   req.destroy();
   await until(() => sock.closed, 'socket closed on client abort');
-  assert.equal(sock.closed, true);
+  assert.equal((await feedStats('233.50.230.52:5000')).clients, 1, 'the playing channel stays joined');
+  playing.destroy();
 });
 
 test('/udp flushes a >256 KB buffered burst in batches intact and cleans up on client close', async () => {
