@@ -131,7 +131,7 @@ sends them, even where they are wrong. More in [Decisions & findings](docs/DECIS
 - [Decisions & findings](docs/DECISIONS.md): the LG player's limits, the relay and its tricks
 - [Architecture](docs/ARCHITECTURE.md): modules and relay endpoints
 - [Init7 API notes](docs/API.md): the endpoints the app uses
-- [Roadmap](docs/ROADMAP.md): status, open tests, ideas
+- [Roadmap](docs/ROADMAP.md): ideas
 - [Contributing](CONTRIBUTING.md): building, deploying, debugging
 
 ## Deutsch (Kurzübersicht)
