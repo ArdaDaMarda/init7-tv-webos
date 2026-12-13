@@ -10,6 +10,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Homebrew Channel repository: add `https://ardadamarda.github.io/init7-tv-webos/apps.json` in Homebrew Channel to
   install and update the app on the TV. Releases now include `webosbrew.manifest.json`.
 
+### Fixed
+
+- Multicast channels that stalled for good after a few minutes, with every retry replaying the same seconds: when the
+  network stops sending a playing channel, the relay now joins it again
+  ([finding](docs/DECISIONS.md#lost-membership)). The picture still pauses for several seconds.
+
 ## [1.5.0] - 2026-12-13
 
 ### Added

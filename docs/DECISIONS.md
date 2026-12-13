@@ -151,6 +151,29 @@ In the app, 10 starts each: SRF 1 after ~5 s away took 8.6 s (median `runningMs`
 - **When measuring starts,** stay away from a channel for at least 15 s first. The other multicast start times in
   these docs were taken before this was known and may include the wait.
 
+## <a name="lost-membership"></a>When the network drops a playing channel
+
+**Decision:** the relay joins a channel again when a playing feed gets no packet for 2 s. Once 2 s of new packets are
+buffered it ends the connections from before the gap, so the app reloads (`ended`, the normal retry).
+
+**What happens:** on the test network (TV on Wi-Fi) packets stopped ~260 s after the join, the standard IGMP membership
+timeout, and ~2 s after another device left the same group. A plain UDP socket on the TV lost RTL after 260.2 s too, so
+it isn't the relay; a Mac on the same Wi-Fi kept a channel for 300 s. The socket still looks joined, and from 1.1.0 to
+1.5.0 a reload reused the open feed, so every retry replayed the same old 6 s until another channel was chosen.
+
+- **Cause on that network:** with the FRITZ!Box on WPA2 + WPA3, the G5 received no Wi-Fi multicast or broadcast frames at
+  all, so it never saw the router's membership queries. The video still arrived because the FRITZ!Box sends it as
+  unicast. After switching to WPA2 the queries arrived and a channel played 9 min 41 s without a rejoin. Not yet known:
+  whether the mode itself or just the new Wi-Fi connection fixed it (check again after hours and a standby).
+- **Rejoining takes time:** packets came back 7.9 – 9.2 s after the rejoin, 10 – 11.4 s after they stopped (6 of 6, plain
+  sockets). Leaving again could restart that wait, so the next attempt comes after 15 s.
+- **Why a reload:** a player that continued across the gap stuttered, its clock advancing 0.7 – 1.4 s per second for
+  minutes. Holding 3 s and sending them in one burst didn't help; the player skipped them. After a reload the clock was
+  as even as before the gap.
+- **Only a feed that has had packets** is joined again; a slow first join is left alone.
+- **Not prevented, only recovered:** renewing the membership before the timeout is not built.
+- `/stats` counts `rejoins` per channel.
+
 ## Relay tricks
 
 - <a name="buffer-option"></a>**No pre-roll (`bufferingMinTime: 0`).** Relay streams use

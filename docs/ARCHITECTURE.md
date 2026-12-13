@@ -66,7 +66,7 @@ alive. Pure helpers (PMT parsing, CRC-32, audio filter, stream buffer, video and
 | `/hlsinfo?url=<playlist>` | The same from a 64 KB `Range` probe of the newest HLS segment (`source: 'hls'`, no PIDs); never joins multicast |
 | `/measure/<group>:<port>` | What a playing channel's stream carries: `video` (`{ codec, width, height, scan, fps }` from the sequence header / SPS) and `audio` (`{ format, layout, kbps, hz }` per track, PMT order); never joins |
 | `/hlsmeasure?url=<playlist>` | The same from the newest HLS segment (`Range`, until every stream has been read, ≤ 2 MB) |
-| `/stats` | Counters, joined channels (with the UDP receive buffer `rcvbuf`) and the last 30 requests |
+| `/stats` | Counters, joined channels (with the UDP receive buffer `rcvbuf` and `rejoins`) and the last 30 requests |
 
 ## Build
 

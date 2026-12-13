@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import net from 'node:net';
 import { createRequire } from 'node:module';
-import { after, before, test } from 'node:test';
+import { after, before, mock, test } from 'node:test';
 
 const require = createRequire(import.meta.url);
 const Module = require('module');
@@ -128,6 +128,94 @@ test('concurrent start calls wait for bind and fall back when port 8077 is busy'
   const st = await new Promise((respond) => handlers.stats.start({ respond }));
   assert.equal(st.listening, true);
   assert.equal(st.port, port);
+});
+
+// Runs before any other feed exists: the mocked clearInterval can't clear another feed's real interval.
+test('a playing feed whose packets stop joins its group again and drops the old buffer', async () => {
+  mock.timers.enable({ apis: ['setInterval'] });
+  const addr = '233.50.230.90';
+  const requests = [];
+  const open = () => {
+    const conn = { received: 0, ended: false };
+    const req = http.get({ host: '127.0.0.1', port, path: `/udp/${addr}:5000`, agent: false }, (res) => {
+      res.on('end', () => (conn.ended = true));
+      res.on('data', (d) => (conn.received += d.length));
+      res.on('error', () => {});
+    });
+    req.on('error', () => {});
+    requests.push(req);
+    return conn;
+  };
+  try {
+    const count = sockets.length;
+    const first = open();
+    await until(() => sockets.length > count && sockets[sockets.length - 1].joined.length === 1, 'join');
+    const sock = sockets[sockets.length - 1];
+
+    // No packet yet: a slow first join is left alone.
+    mock.timers.tick(30000);
+    assert.equal(sock.joined.length, 1);
+
+    // Packets keep coming: no rejoin.
+    for (let i = 0; i < 10; i++) {
+      sock.emit('message', dataPacket(272, i));
+      mock.timers.tick(500);
+    }
+    assert.equal(sock.joined.length, 1);
+    await until(() => first.received === 10 * 188, 'first packets');
+
+    // 2 s of silence: leave and join on the same socket.
+    mock.timers.tick(1500);
+    assert.equal(sock.joined.length, 1);
+    mock.timers.tick(500);
+    assert.deepEqual(sock.joined, [addr, addr]);
+    assert.equal(sock.dropped, addr);
+    assert.equal(sock.closed, false);
+
+    // Still silent: not again before 15 s, and a failing join doesn't end the feed.
+    mock.timers.tick(14500);
+    assert.equal(sock.joined.length, 2);
+    const join = sock.addMembership;
+    sock.addMembership = () => {
+      throw new Error('ENODEV');
+    };
+    mock.timers.tick(500);
+    sock.addMembership = join;
+    assert.equal(sock.closed, false);
+    mock.timers.tick(15000);
+    assert.equal(sock.joined.length, 3);
+
+    // A reload gets only what arrives after the gap, then live packets.
+    const second = open();
+    await new Promise((r) => setTimeout(r, 50));
+    let now = Date.now();
+    mock.method(Date, 'now', () => now);
+    for (let i = 0; i < 2; i++) {
+      sock.emit('message', dataPacket(272, i));
+      now += 1000;
+    }
+    await until(() => second.received === 2 * 188, 'packets after the rejoin');
+    assert.equal(first.ended, false);
+
+    // The connection from before the gap gets none of them and ends once 2 s are buffered.
+    sock.emit('message', dataPacket(272, 2));
+    await until(() => first.ended && second.received === 3 * 188, 'end of the old connection');
+    assert.equal(first.received, 10 * 188);
+    sock.emit('message', dataPacket(272, 3));
+    await until(() => second.received === 4 * 188, 'live packets');
+    assert.equal(second.ended, false);
+
+    // After the feed closes, its check stops.
+    const rejoined = sock.joined.length;
+    sock.emit('error', new Error('test'));
+    assert.equal(sock.closed, true);
+    mock.timers.tick(60000);
+    assert.equal(sock.joined.length, rejoined);
+  } finally {
+    requests.forEach((r) => r.destroy());
+    mock.timers.reset();
+    mock.restoreAll();
+  }
 });
 
 test('/info scans incrementally and answers on the datagram where the PMT arrives', async () => {

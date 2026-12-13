@@ -23,6 +23,16 @@ const BUFFER_BYTES = 24 * 1024 * 1024;
 // After its last connection closes, a channel stays joined this long, so a reconnect finds the buffer. Only
 // the current channel is kept: an idle channel is left as soon as another one starts.
 const IDLE_MS = 10000;
+// A playing channel whose packets stop is joined again: the network can drop the TV's membership while the
+// socket still looks joined (after 260 s on the test network). Counted in checks, not clock time, so a clock
+// change or a suspended TV doesn't look like silence.
+const SILENCE_CHECK_MS = 500;
+const SILENT_CHECKS = 4; // 2 s without a packet
+// Packets took up to 9.2 s to come back, and leaving again could restart that wait: try again only after 15 s.
+const REJOIN_CHECKS = 30;
+// A player that continues across the gap runs unevenly until it is reloaded (seen on the TV). So connections
+// from before a rejoin get no more packets and are ended once this much is buffered; the app then reloads.
+const REJOIN_END_MS = 2000;
 const UDP_PMT_TIMEOUT_MS = 4000; // max wait for first PMT on a cold /udp?track=n join
 const INFO_WAIT_MS = 4000; // max wait for the PMT on an /info multicast lookup
 // HLS channels with a single audio track (/hls): the stream starts with the newest two segments (~12 s).
@@ -129,6 +139,9 @@ function openFeed(group, port) {
     meter: null, // audio frame headers while Stream info asks for them, see measure()
     meterUntil: 0,
     rcvbuf: 0, // receive buffer the kernel granted (bytes), for /stats
+    watch: null, // interval of watchSilence()
+    rejoins: 0, // for /stats
+    stale: new Set(), // clients from before a rejoin, ended once REJOIN_END_MS are buffered
   };
   feeds.set(key, feed);
   sock.on('message', (buf) => {
@@ -142,7 +155,12 @@ function openFeed(group, port) {
       if (now > feed.meterUntil) feed.meter = null;
       else feed.meter.scan(data, now);
     }
-    for (const client of feed.clients) client.send(data);
+    for (const client of feed.clients) if (!feed.stale.has(client)) client.send(data);
+    if (feed.stale.size && feed.buffer.ms() >= REJOIN_END_MS) {
+      const stale = feed.stale;
+      feed.stale = new Set();
+      for (const client of stale) client.end('rejoined');
+    }
     if (!feed.pmt) {
       const pmt = feed.pmtScanner(data);
       if (pmt) {
@@ -173,13 +191,49 @@ function openFeed(group, port) {
       closeFeed(feed, 'join failed');
     }
   });
+  watchSilence(feed);
   return feed;
+}
+
+// Joins the feed's group again when its packets stop. A feed that never got one is left alone: a first join
+// can take several seconds, and the app shows its IGMP hint for it.
+function watchSilence(feed) {
+  let seen = 0;
+  let silent = 0; // checks in a row without a new packet
+  feed.watch = setInterval(() => {
+    if (feed.packets !== seen) {
+      seen = feed.packets;
+      silent = 0;
+      return;
+    }
+    if (!seen) return;
+    silent++;
+    if (silent >= SILENT_CHECKS && (silent - SILENT_CHECKS) % REJOIN_CHECKS === 0) rejoin(feed);
+  }, SILENCE_CHECK_MS);
+}
+
+function rejoin(feed) {
+  feed.rejoins++;
+  // A reload must not replay the seconds from before the gap.
+  feed.buffer = createStreamBuffer(BUFFER_MS, BUFFER_BYTES);
+  feed.stale = new Set(feed.clients);
+  try {
+    feed.sock.dropMembership(feed.group);
+  } catch (e) {
+    // not joined, e.g. because the last attempt failed
+  }
+  try {
+    feed.sock.addMembership(feed.group);
+  } catch (e) {
+    stats.lastError = 'rejoin: ' + e; // e.g. network down; tried again after REJOIN_CHECKS
+  }
 }
 
 function closeFeed(feed, reason) {
   if (feeds.get(feed.key) !== feed) return;
   feeds.delete(feed.key);
   clearTimeout(feed.idle);
+  clearInterval(feed.watch);
   try {
     feed.sock.dropMembership(feed.group);
   } catch (e) {
@@ -193,7 +247,10 @@ function closeFeed(feed, reason) {
 }
 
 function leaveFeed(feed, client) {
-  if (client) feed.clients.delete(client);
+  if (client) {
+    feed.clients.delete(client);
+    feed.stale.delete(client);
+  }
   if (feed.clients.size || feed.pmtWaiters.length || feeds.get(feed.key) !== feed) return;
   // Another channel is already playing (a switch, whose new connection came first): leave this one now.
   const switched = Array.from(feeds.values()).some((f) => f !== feed && (f.clients.size || f.pmtWaiters.length));
@@ -373,6 +430,7 @@ function handle(req, res) {
       bufferedMs: f.buffer.ms(),
       bufferedBytes: f.buffer.bytes(),
       rcvbuf: f.rcvbuf,
+      rejoins: f.rejoins,
     }));
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
     res.end(JSON.stringify(Object.assign({ now: Date.now(), feeds: open, bytesAtMs: BYTES_AT, connections }, stats)));
