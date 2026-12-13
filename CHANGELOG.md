@@ -3,7 +3,7 @@
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.4.4] - 2026-12-12
+## [1.5.0] - 2026-12-13
 
 ### Added
 
@@ -17,7 +17,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `/measure/<group>:<port>` and `/hlsmeasure?url=<playlist>`: the video's sequence header / SPS and each track's audio
   frame header, read from a playing multicast feed (never joins; each stream at most every 4 s, video again only at a
   keyframe) or from the newest HLS segment.
-- An `H.264` badge on the banner, next to `HEVC`.
+- Compatibility: an LG C2 (OLED65C27LA, 2022, webOS 26) reported working.
+- Banner badges as a tier list, resolution and codec on one scale: violet `FHD` and `HEVC`, green `HD` and `H.264`,
+  gray `SD` and `MPEG-2` (new; MPEG-2 had no badge).
 - `tools/ts-info.py`: audio and video info of one, several or all channels from multicast, with the same parsing
   rules as the relay, plus what the frames carry (layout, bitrate, scan, frame rate), teletext/DVB subtitles, HbbTV
   and SCTE-35; `--compare` decodes the tracks to tell whether two of them carry the same audio.
@@ -45,7 +47,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the IGMP hint adds "or turn off Prefer multicast" on channels that also have HLS, and a relay service that didn't
   start says so. A message stays until the picture moves, also over the frozen first frame of a stalled stream.
 - The audio fallback toast names the tracks ("English not available on this stream, playing Deutsch").
-- Stream info shows the retries on the current channel and the reason and time of the last one.
+- Stream info shows the retries on the current channel and the reason and time of the last one, once there was one.
 
 ### Removed
 
