@@ -129,11 +129,6 @@ sends them, even where they are wrong. More in [Decisions & findings](docs/DECIS
 - [Roadmap](docs/ROADMAP.md): status, open tests, ideas
 - [Contributing](CONTRIBUTING.md): building, deploying, debugging
 
-## Review
-
-On 2026-11-13 and 14 the codebase was reviewed with Anthropic's Claude Fable 5.2 model. The resulting fixes are in
-versions 1.1.0 and 1.2.0 of the [changelog](CHANGELOG.md).
-
 ## Deutsch (Kurzübersicht)
 
 **Inoffizielle Open-Source-App für Init7 TV7 auf LG webOS Fernsehern** (z. B. LG OLED C2 / G5 / G6 mit webOS 26):
