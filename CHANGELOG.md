@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-13
+
 ### Added
 
 - Homebrew Channel repository: add `https://ardadamarda.github.io/init7-tv-webos/apps.json` in Homebrew Channel to
