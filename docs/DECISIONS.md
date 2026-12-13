@@ -145,9 +145,11 @@ In the app, 10 starts each: SRF 1 after ~5 s away took 8.6 s (median `runningMs`
   or switch, or Init7's network.
 - **The IGMP hint appears during the wait,** although IGMP works (seen on the TV). It stays at 6 s (`NO_PACKET_MS`): a
   later hint would also come later for a real IGMP problem.
-- **A chosen audio track could be lost** (from the code, not observed): `?track=<n>` waits only 4 s for the PMT
-  (`UDP_PMT_TIMEOUT_MS`), and two failures fall back to the default track. It needs a rejoin with a chosen track, such
-  as returning to the app just after the idle feed closed.
+- **Not the Wi-Fi problem** that [drops playing channels](#lost-membership): measured again after that was fixed, 7.1 –
+  7.2 s after 5 s away (4 of 4), 9.6 s after 3 s.
+- **A chosen audio track survives the wait:** `?track=<n>` waits 6 s for the PMT (`UDP_PMT_TIMEOUT_MS`) and two failures
+  fall back to the default track. The feed stays joined in between, so both tries cover ~13 s; with the earlier 4 s it
+  was ~9 s. Tested on the TV by stopping the relay with a chosen track: kept in 2 of 2.
 - **When measuring starts,** stay away from a channel for at least 15 s first. The other multicast start times in
   these docs were taken before this was known and may include the wait.
 
@@ -194,7 +196,7 @@ it isn't the relay; a Mac on the same Wi-Fi kept a channel for 300 s. The socket
 - <a name="stream-buffer"></a>**Burst of the last 6 s.** The relay keeps the current channel's last 6 s (≤ 24 MB, flushed
   in 256 KB batches), so a multicast reload or `?track=n` switch takes ~1.1 s.
 - **The PMT is parsed once per feed** (`feed.pmt`) and not refreshed: scanning every packet costs CPU, and track lists
-  rarely change mid-feed. Requests on a just-joined feed wait for that PMT (normally ~0.1 s; `?track=n` at most 4 s, so a
+  rarely change mid-feed. Requests on a just-joined feed wait for that PMT (normally ~0.1 s; `?track=n` at most 6 s, so a
   missing track still gets `502`) and keep the feed joined. Waiters are answered one at a time, so an `/info` answered
   first can't close the feed under a stream still waiting.
 - <a name="one-join"></a>**One join per channel, only the current one.** All connections share a feed; idle feeds close

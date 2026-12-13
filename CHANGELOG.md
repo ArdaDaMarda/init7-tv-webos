@@ -17,6 +17,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   ([finding](docs/DECISIONS.md#lost-membership)). The picture still pauses for several seconds.
 - When the relay service reports a failure, the app retries after 1 s instead of waiting 8 s first. A relay that isn't
   available no longer makes the app drop the chosen audio track.
+- Multicast with a chosen audio track waits 6 s instead of 4 s for the stream, so a channel that comes back slowly
+  keeps the track.
 - HLS with a chosen audio track: an outdated playlist can no longer make the picture jump back to an old segment.
 
 ### Changed

@@ -33,7 +33,9 @@ const REJOIN_CHECKS = 30;
 // A player that continues across the gap runs unevenly until it is reloaded (seen on the TV). So connections
 // from before a rejoin get no more packets and are ended once this much is buffered; the app then reloads.
 const REJOIN_END_MS = 2000;
-const UDP_PMT_TIMEOUT_MS = 4000; // max wait for first PMT on a cold /udp?track=n join
+// Max wait for the first PMT on a cold /udp?track=n join. The app gives up the track after two failures; the feed
+// stays joined in between, so both together (~13 s) cover a slow return to a channel (up to 9.6 s measured).
+const UDP_PMT_TIMEOUT_MS = 6000;
 const INFO_WAIT_MS = 4000; // max wait for the PMT on an /info multicast lookup
 // HLS channels with a single audio track (/hls): the stream starts with the newest two segments (~12 s).
 // Init7 publishes segments unevenly, at times 10 s apart, and with one segment the player ran dry (TV test).
