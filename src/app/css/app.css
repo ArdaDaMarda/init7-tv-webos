@@ -199,25 +199,18 @@ body.guide-open #video {
 .b-badge + .b-badge {
   margin-left: 8px;
 }
-.b-badge.fhd {
-  background: rgba(61, 127, 245, 0.25);
-  color: #9dc0ff;
+/* Tier list: S = FHD, HEVC; A = HD, H.264; B = SD, MPEG-2 (banner.js) */
+.b-badge.tier-s {
+  background: rgba(168, 120, 255, 0.3);
+  color: #d4c0ff;
 }
-.b-badge.hd {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--fg);
+.b-badge.tier-a {
+  background: rgba(52, 190, 120, 0.24);
+  color: #8de6b4;
 }
-.b-badge.sd {
-  background: rgba(255, 255, 255, 0.08);
+.b-badge.tier-b {
+  background: rgba(255, 255, 255, 0.09);
   color: var(--dim);
-}
-.b-badge.hevc {
-  background: rgba(46, 184, 134, 0.22);
-  color: #7ee2b8;
-}
-.b-badge.h264 {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--soft);
 }
 .b-badge.favmode {
   margin-left: auto;

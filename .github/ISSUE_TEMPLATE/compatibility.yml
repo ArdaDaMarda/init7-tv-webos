@@ -5,8 +5,8 @@ body:
   - type: input
     id: tv
     attributes:
-      label: TV model and webOS version
-      description: Settings → General → About This TV
+      label: TV model, firmware and webOS version
+      description: Settings → General → About This TV (e.g. "OLED65C27LA, 43.22.27, webOS 11.2.0")
     validations:
       required: true
   - type: input
@@ -25,7 +25,8 @@ body:
         - label: Programme guide opens and shows programmes
         - label: Picture-in-picture shows live video in the guide
         - label: Audio language switching (▶ → Audio)
-        - label: Remote buttons GUIDE / 123 / wheel work
+        - label: Prefer multicast (▶ menu) plays HLS channels over multicast
+        - label: Remote buttons ◀ guide / ▶ menu / 123 / wheel work
   - type: textarea
     id: notes
     attributes:

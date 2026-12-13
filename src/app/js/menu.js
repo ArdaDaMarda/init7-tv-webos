@@ -23,9 +23,8 @@ const RETRY_REASONS = {
   'relay unavailable': 'relay not running',
 };
 
-// "3 · last: stalled, 2 min ago" for the stream info, or "0".
+// "3 · last: stalled, 2 min ago" for the stream info; the row is shown only after a retry.
 function retrySummary(info) {
-  if (!info.retries || !info.lastRetry) return '0';
   const s = Math.max(0, Math.round((Date.now() - info.lastRetry.time) / 1000));
   const ago = s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
   const reason = RETRY_REASONS[info.lastRetry.reason] || info.lastRetry.reason;
@@ -159,7 +158,8 @@ function infoRows() {
     ['Audio', info.audio || '–'],
     ...(player.canMeasure() ? [['Measured', measured === null ? 'measuring…' : measured.audio]] : []),
     ['Last start', info.runningMs !== null ? `${(info.runningMs / 1000).toFixed(2)} s` : '–'],
-    ['Retries', retrySummary(info)],
+    // Only after a retry: the first one is silent on screen, so this is where it shows.
+    ...(info.retries && info.lastRetry ? [['Retries', retrySummary(info)]] : []),
     ['Stream', info.stream],
     ['App', `v${APP_VERSION}`],
   ];

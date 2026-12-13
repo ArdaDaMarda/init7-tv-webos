@@ -87,9 +87,11 @@ The relay reads the stream's own headers for Stream info: the coded size, scan a
 **Measured** row ("AC-3 stereo · 48 kHz · 384 kbit/s"). Labels, the audio menu and the banner stay with the PMT as
 sent; nothing there changes from a measurement.
 
-- **Banner:** only the resolution (measured: `videoHeight`) and the video codec, `H.264` or `HEVC` (the PMT stream
-  type, which the decoder needs; MPEG-2 gets none). No audio badge: the track's name is in the ▶ menu, and a measured
-  layout badge would appear late on every channel change.
+- **Banner:** only the resolution (measured: `videoHeight`) and the video codec (the PMT stream type, which the
+  decoder needs). Both share one tier scale, so the colours read like a tier list: **S** violet `FHD`, `HEVC`;
+  **A** green `HD`, `H.264`; **B** gray `SD`, `MPEG-2` (`4K` is never sent and would be S). On 12 Dec: 7 channels
+  S S (SRG Full HD), 153 S A, 30 A A, 17 B A, 40 B B. No audio badge: the track's name is in the ▶ menu, and a
+  measured layout badge would appear late on every channel change.
 - **Why only Stream info:** it is the diagnostic page of the stream that plays, so a mismatch shows next to the sent
   value instead of silently replacing it.
 - **Scan as sent:** interlaced means coded for fields: MPEG-2 `progressive_sequence` 0, H.264 `frame_mbs_only_flag` 0,
@@ -101,10 +103,10 @@ sent; nothing there changes from a measurement.
   stream at most every 4 s; the page asks every 5 s), from packets it receives anyway, starting from the feed's
   PMT; it never joins a group. After the first read, video is read again only from a PES marked as a keyframe
   (`random_access_indicator`), not from every frame until the next SPS. Four of five channels checked on 12 Dec mark
-  exactly their SPS-carrying PES; 233.50.230.5 sends the SPS every second but marks only every ~2.7 s. `/hlsmeasure` reads the
-  newest segment with `Range` until every stream has been read (≤ 2 MB; audio frames sit 80 – 400 KB in, up to ~600
-  KB in Full HD; segments start with a keyframe, so the SPS comes first) and measures each segment once. The page asks
-  on opening and every 5 s; measure requests stay out of the connection log.
+  exactly their SPS-carrying PES; 233.50.230.5 sends the SPS every second but marks only every ~2.7 s.
+  `/hlsmeasure` reads the newest segment with `Range` until every stream has been read (≤ 2 MB; audio frames sit
+  80 – 400 KB in, up to ~600 KB in Full HD; segments start with a keyframe, so the SPS comes first) and measures each
+  segment once. The page asks on opening and every 5 s; measure requests stay out of the connection log.
 - **What frames can't tell:** AC-3 `bsmod` is 0 on every track, also SRF's audio-description tracks, so the frames
   never recover an audio-description mark that HLS drops.
 - **Measured 12 Dec 2026**, HLS and multicast give the same headers: SRF 1 720p50, 2.0 on all three tracks
@@ -222,11 +224,11 @@ The relay fetches Init7's plain MPEG-TS HLS segments, filters them by track inde
 - **Fast zapping:** presses within 400 ms move only the banner; the stream loads 250 ms after the last press.
 - **Long-lived sessions:** guide reloads every 3 h, lineup every 6 h, API calls time out at 15 s with 2 retries, and
   transient refresh failures keep the cached 242-channel lineup and SRG FHD streams.
-- **Diagnostics & badges:** `4K`/`FHD`/`HD`/`SD` comes from `<video>.videoHeight`, `H.264`/`HEVC` from `/info` or
-  `/hlsinfo`;
-  a multicast stream with 0 packets after 6 s shows an IGMP hint. Stream info shows the delivery, the last start time,
-  the retries on the channel with the reason of the last one, the measured scan and frame rate, and the playing
-  track's measured audio frames ([measured audio](#measured-audio)).
+- **Diagnostics & badges:** `4K`/`FHD`/`HD`/`SD` comes from `<video>.videoHeight`, `HEVC`/`H.264`/`MPEG-2` from
+  `/info` or `/hlsinfo`; a multicast stream with 0 packets after 6 s shows an IGMP hint. Stream info shows the
+  delivery, the last start time, the measured scan and frame rate, and the playing track's measured audio frames
+  ([measured audio](#measured-audio)); after a retry also their count on the channel with the reason of the last one
+  (the first retry is silent on screen, so this is where it shows).
 - **No Settings screen or cross-channel audio memory:** the one setting (**Prefer multicast**) is a row in the ▶ menu;
   filter tabs cover language grouping, and starting on each channel's default track (skipping only track-0 audio
   description like `NAR`) keeps fast live-edge HLS starts.

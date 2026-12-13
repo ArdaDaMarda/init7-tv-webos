@@ -120,11 +120,12 @@ The pointer works as well: click rows, guide cells, or the picture.
 
 | TV | webOS | Status |
 |---|---|---|
-| LG OLED65G59LS (G5, 2025), firmware 43.21.77 | webOS 26 | ✅ Tested in Developer Mode and rooted ([details](docs/ROADMAP.md#status)) |
-| LG OLED65G67LW (G6, 2026), firmware 43.21.79 | webOS 26 | ✅ Tested (HLS, multicast & relay audio) |
-| Older models | webOS 5 – 25 | ❓ Untested. The code targets webOS 5 syntax, but codec and multicast support may differ |
+| LG OLED65G59LS (G5, 2025), firmware 43.21.77 | webOS 26 | ✅ |
+| LG OLED65G67LW (G6, 2026), firmware 43.21.79 | webOS 26 | ✅ |
+| LG OLED65C27LA (C2, 2022), firmware 43.22.27 | webOS 26 | ✅ |
 
-Please report your TV in a [compatibility issue](../../issues/new/choose).
+Other models are untested: the code targets webOS 5, but codec and multicast support may differ. Please report your
+TV in a [compatibility issue](../../issues/new/choose).
 
 ## Documentation
 
@@ -141,7 +142,7 @@ versions 1.1.0 and 1.2.0 of the [changelog](CHANGELOG.md).
 
 ## Deutsch (Kurzübersicht)
 
-**Inoffizielle Open-Source-App für Init7 TV7 auf LG webOS Fernsehern** (z. B. LG OLED G5 / G6 mit webOS 26):
+**Inoffizielle Open-Source-App für Init7 TV7 auf LG webOS Fernsehern** (z. B. LG OLED C2 / G5 / G6 mit webOS 26):
 
 - **Alle 242 TV7-Sender** (102 HLS-Sender + 140 reine Multicast-Sender wie ZDFneo, Phoenix, DMAX, Servus TV) direkt
   auf dem LG TV über ein kleines lokales Relay — ohne Apple TV, Google TV oder externe Box.

@@ -337,26 +337,28 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
 
   // 9. Banner resolution badges (from actual videoHeight) + favMode ★ List badge + broken-logo fallback + reconnect message.
   const { codecBadge, resolutionBadge } = await import('../src/app/js/banner.js');
-  assert.deepEqual(codecBadge('H.264'), { label: 'H.264', cls: 'h264' });
-  assert.deepEqual(codecBadge('HEVC'), { label: 'HEVC', cls: 'hevc' });
-  assert.equal(codecBadge('MPEG-2'), null);
+  // One tier scale: S = FHD, HEVC; A = HD, H.264; B = SD, MPEG-2.
+  assert.deepEqual(codecBadge('H.264'), { label: 'H.264', cls: 'tier-a' });
+  assert.deepEqual(codecBadge('HEVC'), { label: 'HEVC', cls: 'tier-s' });
+  assert.deepEqual(codecBadge('MPEG-2'), { label: 'MPEG-2', cls: 'tier-b' });
+  assert.equal(codecBadge('VC-1'), null);
   assert.equal(codecBadge(null), null);
   assert.deepEqual(resolutionBadge(0), null);
-  assert.deepEqual(resolutionBadge(576), { label: 'SD', cls: 'sd' });
-  assert.deepEqual(resolutionBadge(720), { label: 'HD', cls: 'hd' });
-  assert.deepEqual(resolutionBadge(1080), { label: 'FHD', cls: 'fhd' });
-  assert.deepEqual(resolutionBadge(2160), { label: '4K', cls: 'fhd' });
+  assert.deepEqual(resolutionBadge(576), { label: 'SD', cls: 'tier-b' });
+  assert.deepEqual(resolutionBadge(720), { label: 'HD', cls: 'tier-a' });
+  assert.deepEqual(resolutionBadge(1080), { label: 'FHD', cls: 'tier-s' });
+  assert.deepEqual(resolutionBadge(2160), { label: '4K', cls: 'tier-s' });
 
   const videoEl = getEl('video');
   globalThis.App.tune(fifty[0]);
   videoEl.videoWidth = 1920;
   videoEl.videoHeight = 1080;
   videoEl.emit('loadedmetadata');
-  assert.match(bannerEl.innerHTML, /b-badge fhd">FHD/);
+  assert.match(bannerEl.innerHTML, /b-badge tier-s">FHD/);
   videoEl.videoWidth = 720;
   videoEl.videoHeight = 576;
   videoEl.emit('loadedmetadata');
-  assert.match(bannerEl.innerHTML, /b-badge sd">SD/);
+  assert.match(bannerEl.innerHTML, /b-badge tier-b">SD/);
   assert.doesNotMatch(bannerEl.innerHTML, /b-badge audio/); // no audio-track badge
   assert.doesNotMatch(bannerEl.innerHTML, /b-badge favmode/);
   assert.match(bannerEl.innerHTML, /logo fallback/);
@@ -402,10 +404,13 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   doc.emit('keydown', { keyCode: 13, key: 'Enter' });
   assert.equal(getEl('menu').classList.contains('info'), true);
   assert.doesNotMatch(getEl('menu').innerHTML, /Measured/); // needs the relay: not on desktop
+  assert.doesNotMatch(getEl('menu').innerHTML, /Retries/); // no row while nothing was retried
   doc.emit('keydown', { keyCode: 461, key: 'Back' }); // back to main menu (keeps focus on Stream info)
   assert.equal(getEl('menu').classList.contains('info'), false);
+  videoEl.emit('error'); // a silent first retry
   doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // pressing OK re-enters Stream info
   assert.equal(getEl('menu').classList.contains('info'), true);
+  assert.match(getEl('menu').innerHTML, /Retries[\s\S]*1 · last: playback error, 0 s ago/);
   videoEl.emit('click'); // clicking live video closes open menu
   assert.equal(getEl('menu').classList.contains('hidden'), true);
 

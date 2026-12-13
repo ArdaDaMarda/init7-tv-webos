@@ -2,8 +2,9 @@
 
 ## Status
 
-Tested on an LG G5 (OLED65G59LS, webOS 26, Developer Mode and rooted) and an LG G6 (OLED65G67LW, webOS 26). Start times
-are `runningMs` (until playback moves; first frame arrives ~0.6 s on HLS).
+Tested on an LG G5 (OLED65G59LS, firmware 43.21.77, webOS 26, Developer Mode and rooted) and an LG G6 (OLED65G67LW,
+firmware 43.21.79, webOS 26); a user reported an LG C2 (OLED65C27LA, 2022, firmware 43.22.27, webOS 26 via Re:New)
+working. Start times are `runningMs` (until playback moves; first frame arrives ~0.6 s on HLS).
 
 | Area | State |
 |---|---|
@@ -14,10 +15,10 @@ are `runningMs` (until playback moves; first frame arrives ~0.6 s on HLS).
 | Guide, banner, channel list, options menu, stream info, favourites, details | ✅ |
 | **Prefer multicast** toggle (HLS ↔ multicast, kept across restarts) | ⚠️ Unit tests only, not yet checked on a TV |
 | Stream info size with scan ("1920×1080i50") and **Measured** audio row | ⚠️ Unit tests and the relay on live streams, not yet on a TV |
-| Banner without audio badge, with `H.264` badge | ⚠️ Unit tests only, not yet checked on a TV |
+| Banner badges as a tier list (S violet `FHD`/`HEVC`, A green `HD`/`H.264`, B gray `SD`/`MPEG-2`), no audio badge | ⚠️ Unit tests only, not yet checked on a TV |
 | Audio fallback to track 0, segment retry, 15 s API timeout | ⚠️ Unit tests only, not provoked on a TV |
 | Guide reload every 3 h | ⚠️ Unit tests only, not watched over days |
-| Older webOS versions / other models | ❓ Untested |
+| Older webOS versions / other models | ❓ Untested (LG C2 from 2022 on webOS 26 reported working) |
 
 ## Open tests on a TV
 
@@ -31,7 +32,8 @@ are `runningMs` (until playback moves; first frame arrives ~0.6 s on HLS).
 - [ ] Provoke audio fallback to track 0 and segment retry.
 - [ ] **Status messages:** a frozen HLS stream backs off and shows "HLS stream keeps failing — try Prefer multicast",
       which stays over the frozen first frame and goes once the picture moves;
-      the longer IGMP hint fits on one line (and wraps with the guide open); Stream info shows the retries.
+      the longer IGMP hint fits on one line (and wraps with the guide open); Stream info shows a Retries row only after
+      a retry.
 - [ ] **Measured values:** Stream info shows "measuring…", then e.g. "1920×1080i50 · H.264" and "AC-3 stereo ·
       48 kHz · 384 kbit/s" for the playing track on HLS and multicast, also after an audio switch; the rows fit;
       playback doesn't stutter while it measures.

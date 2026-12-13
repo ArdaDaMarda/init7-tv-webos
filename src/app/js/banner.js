@@ -11,18 +11,21 @@ let channel = null;
 let expanded = false;
 let timer = 0;
 
+// Badges share one tier scale, so the colours read like a tier list: S (violet) FHD and HEVC, A (green) HD and
+// H.264, B (gray) SD and MPEG-2. 4K is never sent; it would count as S.
 export function resolutionBadge(height) {
   if (!height || height <= 0) return null;
-  if (height >= 2160) return { label: '4K', cls: 'fhd' };
-  if (height >= 1080) return { label: 'FHD', cls: 'fhd' };
-  if (height >= 720) return { label: 'HD', cls: 'hd' };
-  return { label: 'SD', cls: 'sd' };
+  if (height >= 2160) return { label: '4K', cls: 'tier-s' };
+  if (height >= 1080) return { label: 'FHD', cls: 'tier-s' };
+  if (height >= 720) return { label: 'HD', cls: 'tier-a' };
+  return { label: 'SD', cls: 'tier-b' };
 }
 
-// The PMT's video stream type, which the decoder needs: a badge for H.264 and HEVC, none for MPEG-2.
+// The PMT's video stream type, which the decoder needs.
 export function codecBadge(codec) {
-  if (codec === 'HEVC') return { label: 'HEVC', cls: 'hevc' };
-  if (codec === 'H.264') return { label: 'H.264', cls: 'h264' };
+  if (codec === 'HEVC') return { label: 'HEVC', cls: 'tier-s' };
+  if (codec === 'H.264') return { label: 'H.264', cls: 'tier-a' };
+  if (codec === 'MPEG-2') return { label: 'MPEG-2', cls: 'tier-b' };
   return null;
 }
 
