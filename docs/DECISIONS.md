@@ -236,7 +236,9 @@ The relay fetches Init7's plain MPEG-TS HLS segments, filters them by track inde
 
 ## Project
 
-- **Distribution:** Developer Mode sideloading or rooted TVs (LG Content Store is not an option for an unofficial app).
+- **Distribution:** Developer Mode sideloading, or on rooted TVs the app's own Homebrew Channel repository (LG Content
+  Store is not an option for an unofficial app). `apps.json` on GitHub Pages is static and links to the manifest in the
+  latest GitHub release, so the release workflow never has to commit to `main`.
 - **Neutral name and id,** no official Init7 assets, streams, broadcast screenshots or telemetry.
 - **Desktop Chrome** for UI checks; playback, audio and relay changes always need a real TV.
 - **Dependabot alerts on `@webos-tools/cli` are dismissed:** shrinkwrapped dev-only CLI, nothing ships in the `.ipk`.

@@ -72,4 +72,4 @@ alive. Pure helpers (PMT parsing, CRC-32, audio filter, stream buffer, video and
 
 `scripts/build.mjs` bundles `main.js` with esbuild into one IIFE (webOS loads apps from `file://`, where ES modules
 are unreliable), copies the static files and writes `appinfo.json` and the service manifests from `package.json`.
-`ares-package` turns `build/` into the `.ipk`.
+`ares-package` turns `build/` into the `.ipk`, and `scripts/manifest.mjs` writes its Homebrew Channel manifest.

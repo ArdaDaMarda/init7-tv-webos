@@ -65,8 +65,31 @@ switch on a multicast channel takes ~1 s. Details: [Decisions & findings](docs/D
 
 ## Install
 
-You need an LG webOS TV with **Developer Mode** enabled. This is free: you need an LG account and LG's
-"Developer Mode" app from the LG Content Store.
+There are two ways to install the app:
+
+- **Rooted TV with Homebrew Channel:** [add the app's repository](#homebrew-channel-rooted-tvs) and install and update
+  it on the TV itself, without a computer.
+- **Any other LG webOS TV:** [Developer Mode](#developer-mode) and a computer.
+
+### Homebrew Channel (rooted TVs)
+
+1. On the TV, open **Homebrew Channel** → gear icon (Settings) → **Add repository**.
+2. Enter this URL and confirm with **Add repository**:
+   ```
+   https://ardadamarda.github.io/init7-tv-webos/apps.json
+   ```
+3. Go back to the app list, open **TV for Init7** and press **Install**.
+
+**Updates:** open **TV for Init7** in Homebrew Channel again and press **Update**. The button is greyed out when the
+latest version is already installed; press `5` on the remote to reinstall it.
+
+On a rooted TV the app stays installed without a Developer Mode session. It is not in Homebrew Channel's default
+repository yet, so it only shows up after step 2. To install the `.ipk` by hand, see
+[Contributing](CONTRIBUTING.md#rooted-tvs).
+
+### Developer Mode
+
+This is free: you need an LG account and LG's "Developer Mode" app from the LG Content Store.
 
 1. **Enable Developer Mode**
    1. Sign in at <https://webostv.developer.lge.com> with your LG account. On the first sign-in, accept the developer
@@ -84,17 +107,11 @@ You need an LG webOS TV with **Developer Mode** enabled. This is free: you need 
      npx -p @webos-tools/cli ares-install --device <name> io.github.ardadamarda.init7tv_<version>_all.ipk
      ```
 
-### Keep Developer Mode alive
+#### Keep Developer Mode alive
 
-Sideloaded apps stay installed only while the Developer Mode **session** is active. The Developer Mode app on the TV
-shows the remaining time. **Press "Extend" there before it runs out.** A calendar reminder helps. If the session
+Apps installed this way stay installed only while the Developer Mode **session** is active. The Developer Mode app on
+the TV shows the remaining time. **Press "Extend" there before it runs out.** A calendar reminder helps. If the session
 expires, the TV removes the app and its favourites; re-enable Developer Mode and install again.
-
-### Rooted TVs
-
-On a rooted TV (Homebrew Channel) the app stays installed without a Developer Mode session. The app is not in the
-Homebrew Channel repository yet, so install the `.ipk` yourself; see
-[Contributing](CONTRIBUTING.md#rooted-tvs) for what worked on the test TV.
 
 ## Remote control
 
@@ -154,7 +171,9 @@ versions 1.1.0 and 1.2.0 of the [changelog](CHANGELOG.md).
   Audiodeskription, Klare Sprache und 5.1 weg), dafür etwas langsamer beim Senderwechsel. Die Einstellung bleibt
   gespeichert; die App wechselt nie von selbst.
 - **Installation:** Kostenlos über den LG **Developer Mode** (`.ipk` aus den [Releases](../../releases)) oder auf
-  gerooteten LG TVs (Homebrew Channel). Funktioniert ausschliesslich an einem Init7-Internetanschluss (ohne Login,
+  gerooteten LG TVs direkt am Fernseher: im Homebrew Channel unter Einstellungen (Zahnrad) → **Add repository** die
+  Adresse `https://ardadamarda.github.io/init7-tv-webos/apps.json` eintragen, dann **TV for Init7** öffnen und
+  **Install** drücken. Funktioniert ausschliesslich an einem Init7-Internetanschluss (ohne Login,
   ohne DRM).
 
 ## License

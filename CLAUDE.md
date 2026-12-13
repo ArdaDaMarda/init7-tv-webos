@@ -11,7 +11,7 @@ that relays multicast to HTTP on the TV. Read [docs/DECISIONS.md](docs/DECISIONS
 npm run check     # lint + format check + unit tests (same as CI), run before every commit
 npm test          # node --test, no TV needed
 npm run build     # bundle into build/
-npm run package   # build + dist/<appId>_<version>_all.ipk
+npm run package   # build + dist/<appId>_<version>_all.ipk + dist/webosbrew.manifest.json
 npm run dev       # dev build, install on the default TV and launch (falls back to SSH on a rooted TV)
 npm run inspect   # DevTools tunnel to the running app (~30 s until it prints the URL)
 ```
@@ -23,8 +23,9 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
 - `src/app/js/`: ES modules bundled into one IIFE. `main.js` is the entry and key router; one module per concern.
 - `src/service/`: CommonJS. `relay-core.js` = pure helpers (PMT, CRC-32, audio filter, buffer); `service.js` = HTTP
   server and Luna methods.
-- `scripts/`: `build.mjs`, `deploy.mjs`. App id, title and version come only from `package.json`; never hard-code
-  the app id (`__APP_ID__` at build time, `config.js` in the app).
+- `scripts/`: `build.mjs`, `deploy.mjs`, `manifest.mjs` (Homebrew Channel release manifest). App id,
+  title and version come only from `package.json`; never hard-code the app id (`__APP_ID__` at build time, `config.js`
+  in the app).
 - `test/`: unit tests. `service-hls.test.mjs` and `service-relay.test.mjs` run the real relay with stubs (port 8077,
   falling back to an ephemeral port if busy); `player.test.mjs` and `main.test.mjs` test the app against a fake DOM.
 - `tools/`: debugging helpers, see `tools/README.md`. `tools/probe/` is not linted.
@@ -87,6 +88,8 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
 ## Releasing
 
 Bump `version` in `package.json`, update `CHANGELOG.md`, commit, tag `v<version>`. The release workflow checks the
-tag against the version and attaches the `.ipk`. Tags are protected: a broken release needs a new version.
+tag against the version and attaches the `.ipk` and `webosbrew.manifest.json`. Tags are protected: a broken release
+needs a new version. `docs/apps.json` is the Homebrew Channel repository (URL in the README, served by GitHub Pages).
+Don't move or rename it: TVs have that URL saved. It points to the latest release's manifest and needs no change per release.
 
 @CLAUDE.local.md

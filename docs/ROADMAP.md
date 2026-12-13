@@ -64,5 +64,6 @@ working. Start times are `runningMs` (until playback moves; first frame arrives 
 
 - [ ] **Relay clean-ups:** follow HLS playlists by `#EXT-X-MEDIA-SEQUENCE` and cap concurrent relay clients.
 - [ ] **Mock mode** with recorded API responses for CI.
-- [ ] **Distribution:** publish to the Homebrew Channel repository, track bigger items as GitHub issues, and let Init7
+- [ ] **Distribution:** install once through the app's own Homebrew Channel repository (`docs/apps.json`) on a TV,
+      publish to Homebrew Channel's default repository, track bigger items as GitHub issues, and let Init7
       know, including that their HLS remux drops the audio descriptors and teletext ([details](API.md#hls-pmt)).

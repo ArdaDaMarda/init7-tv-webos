@@ -28,5 +28,8 @@ jobs:
       - run: npm run package
       - uses: softprops/action-gh-release@v3
         with:
-          files: dist/*.ipk
+          files: |
+            dist/*.ipk
+            dist/webosbrew.manifest.json
+          fail_on_unmatched_files: true
           generate_release_notes: true

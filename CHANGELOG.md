@@ -3,6 +3,13 @@
 All notable changes are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Homebrew Channel repository: add `https://ardadamarda.github.io/init7-tv-webos/apps.json` in Homebrew Channel to
+  install and update the app on the TV. Releases now include `webosbrew.manifest.json`.
+
 ## [1.5.0] - 2026-12-13
 
 ### Added

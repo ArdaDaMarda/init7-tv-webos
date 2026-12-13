@@ -19,6 +19,9 @@ If the key is downloaded but the connection still fails:
 
 ### Rooted TVs
 
+To install a released version, use the [Homebrew Channel repository](README.md#homebrew-channel-rooted-tvs). The steps
+below are for development builds.
+
 On a rooted TV (Homebrew Channel) port 9922 may be closed. Register the root SSH login instead:
 
 ```sh
@@ -42,7 +45,7 @@ Change the root password of a rooted TV, or switch to key-based login.
 | Command | What it does |
 |---|---|
 | `npm run dev [-- --device tv]` | Build with source maps, package, install and launch (or set `TV_DEVICE`) |
-| `npm run build` / `npm run package` | Bundle into `build/` / create `dist/<appId>_<version>_all.ipk` |
+| `npm run build` / `npm run package` | Bundle into `build/` / create `dist/<appId>_<version>_all.ipk` and `dist/webosbrew.manifest.json` |
 | `npm run deploy` | Install the existing package and launch it |
 | `npm run inspect` | Web inspector for the running app (prints a DevTools URL) |
 | `npm test` / `npm run check` | Unit tests / lint + format check + tests, same as CI |
@@ -102,4 +105,6 @@ all come from LG's `@webos-tools/cli`, which pins its tree with a shrinkwrap, so
 ## Releasing
 
 Bump `version` in `package.json` and `package-lock.json` (e.g. `npm version <ver> --no-git-tag-version`), add a `CHANGELOG.md` entry, commit, then `git tag v1.2.3 && git push --tags`.
-The release workflow attaches the `.ipk` to a GitHub Release.
+The release workflow attaches the `.ipk` and `webosbrew.manifest.json` (version, URL and SHA-256 of the `.ipk`, written
+by `scripts/manifest.mjs`) to a GitHub Release. The Homebrew Channel repository `docs/apps.json`, served by GitHub Pages,
+points to the manifest of the latest release, so it needs no change per release.

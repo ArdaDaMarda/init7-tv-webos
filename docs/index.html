@@ -232,6 +232,10 @@
         padding-left: 20px;
       }
 
+      ol.steps + h3 {
+        margin-top: 28px;
+      }
+
       ol.steps li {
         margin-bottom: 10px;
         color: var(--muted);
@@ -247,6 +251,7 @@
         border-radius: 5px;
         font-size: 0.9em;
         color: #e2e8f0;
+        overflow-wrap: anywhere;
       }
 
       table {
@@ -312,12 +317,13 @@
           <a class="btn btn-primary" href="https://github.com/ArdaDaMarda/init7-tv-webos/releases/latest">
             Download Latest .ipk
           </a>
+          <a class="btn btn-secondary" href="#homebrew">Install via Homebrew Channel</a>
           <a class="btn btn-secondary" href="https://github.com/ArdaDaMarda/init7-tv-webos">View on GitHub</a>
         </div>
         <img
           class="hero-shot"
           src="screenshots/banner.png"
-          alt="Unofficial Init7 TV7 webOS app info banner showing programme details, resolution and audio badges"
+          alt="Unofficial Init7 TV7 webOS app info banner showing programme details and a resolution badge"
         />
       </header>
 
@@ -328,9 +334,9 @@
             <article class="card">
               <h3>All 242 Init7 Channels</h3>
               <p>
-                Plays all 102 HLS channels (~1.3 – 1.8 s start, with automatic 30-min multicast fallback on HLS
-                glitches) plus all 140 multicast-only channels (ZDFneo, Phoenix, DMAX, Servus TV…) through a lightweight
-                relay service running directly on the TV.
+                Plays 102 channels over HLS (~1.3 – 1.8 s start) and 140 multicast-only channels (ZDFneo, Phoenix, DMAX,
+                Servus TV…) through a small relay service on the TV itself. Turn on <strong>Prefer multicast</strong> to
+                play the HLS channels over multicast too.
               </p>
             </article>
             <article class="card">
@@ -350,8 +356,16 @@
             <article class="card">
               <h3>Lip-Synced Audio Track Switching</h3>
               <p>
-                Shows broadcaster track labels (Dolby Digital 5.1, Audio description, Clean audio) read from the DVB PMT
-                and filters audio via the on-TV relay so switching never loses A/V sync.
+                The on-TV relay delivers only the chosen track, so switching stays in A/V sync. Over multicast, tracks
+                carry the broadcaster’s labels (Dolby Digital 5.1, Audio description, Clean audio); Init7’s HLS streams
+                drop them, so on HLS channels they appear only with <strong>Prefer multicast</strong> on.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Stream Info</h3>
+              <p>
+                Shows what the playing stream really carries, read from its own headers: resolution, scan and frame rate
+                (“1920×1080i50 · H.264”) and the audio format (“AC-3 stereo · 48 kHz · 384 kbit/s”).
               </p>
             </article>
             <article class="card">
@@ -395,13 +409,26 @@
                 src="screenshots/audio-tracks.png"
                 alt="Audio track selection showing Dolby Digital, audio description and clean audio on Das Erste"
               />
-              <figcaption>Broadcaster DVB audio labels on Das Erste with in-sync track switching.</figcaption>
+              <figcaption>
+                Broadcaster audio labels on Das Erste over multicast, with in-sync track switching.
+              </figcaption>
             </figure>
           </div>
         </section>
 
         <section id="install">
           <h2>How to Install on Your LG TV</h2>
+          <h3 id="homebrew">Rooted TV: Homebrew Channel</h3>
+          <p>Installs and updates the app on the TV itself, without a computer.</p>
+          <ol class="steps">
+            <li>
+              On the TV, open <strong>Homebrew Channel</strong> → gear icon (Settings) →
+              <strong>Add repository</strong>.
+            </li>
+            <li>Enter <code>https://ardadamarda.github.io/init7-tv-webos/apps.json</code> and confirm.</li>
+            <li>Back in the app list, open <strong>TV for Init7</strong> and press <strong>Install</strong>.</li>
+          </ol>
+          <h3>Any other LG webOS TV: Developer Mode</h3>
           <ol class="steps">
             <li>
               <strong>Enable LG Developer Mode (free):</strong> Sign in at
@@ -415,7 +442,7 @@
             </li>
             <li>
               <strong>Install via webOS Dev Manager or CLI:</strong> Connect to your TV and install the
-              <code>.ipk</code>. Full step-by-step instructions (including rooted TVs / Homebrew Channel) are in the
+              <code>.ipk</code>. Full step-by-step instructions are in the
               <a href="https://github.com/ArdaDaMarda/init7-tv-webos#install">README</a>.
             </li>
           </ol>
@@ -447,10 +474,15 @@
                 <td>Tested (HLS, multicast &amp; relay audio)</td>
               </tr>
               <tr>
-                <td>Older LG webOS models</td>
-                <td>webOS 5 – 25</td>
+                <td>LG OLED65C27LA (C2, 2022)</td>
+                <td>webOS 26 (43.22.27)</td>
+                <td>Reported working by a user</td>
+              </tr>
+              <tr>
+                <td>Other LG webOS models</td>
+                <td>webOS 5 and newer</td>
                 <td>
-                  Targets webOS 5 syntax (Chrome 68);
+                  Untested; targets webOS 5 syntax (Chrome 68);
                   <a href="https://github.com/ArdaDaMarda/init7-tv-webos/issues/new/choose">report your TV</a>
                 </td>
               </tr>
@@ -464,10 +496,13 @@
             Da Init7 offiziell nur TV7-Apps für Apple TV und Google TV anbietet, bringt diese inoffizielle
             Open-Source-App <strong>alle 242 TV7-Sender</strong> (102 HLS-Sender + 140 reine Multicast-Sender) direkt
             auf LG OLED und andere LG webOS Fernseher — inklusive <strong>SRG Full HD (1080p HEVC)</strong>, EPG mit
-            Live-Bild-in-Bild, Favoriten und lippensynchroner Tonspur-Auswahl (Dolby Digital, Audiodeskription, Klare
-            Sprache). Die Installation erfolgt kostenlos über den LG <strong>Developer Mode</strong> oder auf gerooteten
-            Geräten (Homebrew Channel). Funktioniert ausschliesslich an einem Init7-Anschluss, ohne Login und ohne
-            Zusatzgerät.
+            Live-Bild-in-Bild, Favoriten und lippensynchroner Tonspur-Auswahl (Dolby Digital; Audiodeskription und Klare
+            Sprache sind nur über Multicast gekennzeichnet, bei HLS-Sendern also mit „Prefer multicast“). Die
+            Installation erfolgt kostenlos über den LG <strong>Developer Mode</strong> oder auf gerooteten Geräten
+            direkt am Fernseher: im Homebrew Channel unter Einstellungen (Zahnrad) → <strong>Add repository</strong>
+            <code>https://ardadamarda.github.io/init7-tv-webos/apps.json</code> eintragen, dann
+            <strong>TV for Init7</strong> öffnen und <strong>Install</strong> drücken. Funktioniert ausschliesslich an
+            einem Init7-Anschluss, ohne Login und ohne Zusatzgerät.
           </p>
         </section>
       </main>
