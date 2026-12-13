@@ -114,6 +114,11 @@ The pointer works as well: click rows, guide cells, or the picture.
 Other models are untested: the code targets webOS 5, but codec and multicast support may differ. Please report your
 TV in a [compatibility issue](../../issues/new/choose).
 
+**Multicast freezes about 4½ minutes after changing channel?** The TV is probably not receiving your router's multicast
+queries over Wi-Fi. On a FRITZ!Box it stopped after switching the Wi-Fi security from WPA2 + WPA3 to WPA2; a network
+cable avoids the Wi-Fi altogether. Turning **Prefer multicast** off helps on channels that also have HLS.
+[Details](docs/DECISIONS.md#lost-membership)
+
 ## How it works
 
 Init7 sends the broadcasts in their original codecs, which browser players can't decode, so the app uses the TV's native

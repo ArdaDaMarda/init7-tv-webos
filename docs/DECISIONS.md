@@ -162,9 +162,15 @@ it isn't the relay; a Mac on the same Wi-Fi kept a channel for 300 s. The socket
 1.5.0 a reload reused the open feed, so every retry replayed the same old 6 s until another channel was chosen.
 
 - **Cause on that network:** with the FRITZ!Box on WPA2 + WPA3, the G5 received no Wi-Fi multicast or broadcast frames at
-  all, so it never saw the router's membership queries. The video still arrived because the FRITZ!Box sends it as
-  unicast. After switching to WPA2 the queries arrived and a channel played 9 min 41 s without a rejoin. Not yet known:
-  whether the mode itself or just the new Wi-Fi connection fixed it (check again after hours and a standby).
+  all. Wi-Fi encrypts those with a group key shared by all devices (GTK) and unicast with a key per device (PTK); only
+  the group traffic was lost.
+  - The video still arrived because the FRITZ!Box converts it to unicast. Its IGMP queries (to `224.0.0.1`, every 125 s)
+    stay multicast, so the TV never saw or answered them. After two missed queries plus the response time
+    (2 × 125 s + 10 s = 260 s) the router stopped the stream.
+  - **Suspected trigger: PMF** (protected management frames). In the mixed mode the TV was connected with WPA2 and PMF on
+    (`pmf=1`). On WPA2 only, without PMF, the queries arrived and a channel played 9 min 41 s without a rejoin.
+  - **Not proven:** the switch also forced a new Wi-Fi connection with a fresh group key, which may be what helped. PMF
+    was not tested on its own. Check `rejoins` again after hours and a standby.
 - **Rejoining takes time:** packets came back 7.9 – 9.2 s after the rejoin, 10 – 11.4 s after they stopped (6 of 6, plain
   sockets). Leaving again could restart that wait, so the next attempt comes after 15 s.
 - **Why a reload:** a player that continued across the gap stuttered, its clock advancing 0.7 – 1.4 s per second for
