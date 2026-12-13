@@ -64,13 +64,14 @@ export function buildStreamUrl(plan, relayApi) {
 
 // Single escalation rule after playback error, stall, end or relay failure. Returns { delay, patch } plus,
 // only when the chosen track was given up, `gaveUpTrack` (its index). Retries always stay on the same transport.
-// 1. A chosen single-track stream that never started -> after FILTER_ATTEMPTS, drop to track 0.
+// 1. A chosen single-track stream that never started -> after FILTER_ATTEMPTS, drop to track 0. Not counted when
+//    the relay service itself isn't available: that says nothing about the track.
 // 2. Otherwise -> retry with exponential backoff.
-export function nextAfterFailure(session, attempt) {
+export function nextAfterFailure(session, attempt, reason) {
   const delay = Math.min(1000 * 2 ** session.failures, 15000);
   const failures = session.failures + 1;
 
-  if (session.filtered && !attempt.audioApplied) {
+  if (session.filtered && !attempt.audioApplied && reason !== 'relay unavailable') {
     const filterFails = session.filterFails + 1;
     if (filterFails < FILTER_ATTEMPTS) return { delay, patch: { failures, filterFails } };
     return {

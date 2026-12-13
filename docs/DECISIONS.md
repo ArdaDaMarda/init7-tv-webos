@@ -213,6 +213,9 @@ after ~1.4 – 1.6 s in HD and ~2 – 2.6 s in Full HD, in sync.
   froze playback for 6 s.
 - **3 s response cache:** avoids downloading the segments again for the player's probe (saved 2.2 – 4 s).
 - **A failed segment** is retried once after 0.3 s, then skipped.
+- **The last 30 segments are remembered,** so an outdated playlist can't bring an old one back (a safeguard, not seen on
+  Init7). Not by `#EXT-X-MEDIA-SEQUENCE`: if a restarted stream counted from a lower number, playback would wait for
+  good.
 - **Tried and dropped:** parallel segment download (slower: 1.7 vs 1.4 s, FHD 3.1 vs 2.1 s), demand-paced fetches (no
   gain), and keeping a multicast join open alongside HLS (wastes bitrate).
 

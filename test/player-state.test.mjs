@@ -106,6 +106,16 @@ test('nextAfterFailure retries on the same transport; a filtered track drops to 
   assert.equal(r2.gaveUpTrack, 1);
   assert.deepEqual(r2.patch, { failures: 2, filterFails: 0, filterGaveUp: true, track: 0 });
 
+  // A relay service that isn't available never costs the chosen track, however often it fails.
+  const down = createSession(mcCh);
+  Object.assign(down, { track: 1, filtered: true });
+  for (const delay of [1000, 2000, 4000]) {
+    const step = nextAfterFailure(down, notStarted, 'relay unavailable');
+    assert.deepEqual(step, { delay, patch: { failures: down.failures + 1 } });
+    Object.assign(down, step.patch);
+  }
+  assert.equal(down.track, 1);
+
   // The same rule on HLS: the default track stays on HLS.
   const hf = createSession(hlsCh);
   Object.assign(hf, { via: 'relay-hls', track: 1, filtered: true, filterFails: 1 });

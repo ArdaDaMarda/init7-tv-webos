@@ -165,7 +165,7 @@ function play(ch, kind) {
 
 function scheduleRetry(reason) {
   if (!session || retryTimer) return;
-  const step = nextAfterFailure(session, attempt);
+  const step = nextAfterFailure(session, attempt, reason);
   const gaveUp = 'gaveUpTrack' in step ? trackName(step.gaveUpTrack) : null;
   Object.assign(session, step.patch);
   session.retries++;

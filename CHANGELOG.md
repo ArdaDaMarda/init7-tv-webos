@@ -15,6 +15,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Multicast channels that stalled for good after a few minutes, with every retry replaying the same seconds: when the
   network stops sending a playing channel, the relay now joins it again
   ([finding](docs/DECISIONS.md#lost-membership)). The picture still pauses for several seconds.
+- When the relay service reports a failure, the app retries after 1 s instead of waiting 8 s first. A relay that isn't
+  available no longer makes the app drop the chosen audio track.
+- HLS with a chosen audio track: an outdated playlist can no longer make the picture jump back to an old segment.
+
+### Changed
+
+- Starting the app in the first hour of a 6-hour guide block no longer downloads the previous block (~3 MB).
 
 ## [1.5.0] - 2026-12-13
 

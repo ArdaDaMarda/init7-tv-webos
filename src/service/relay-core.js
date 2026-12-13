@@ -85,14 +85,21 @@ function parsePlaylist(text, baseUrl) {
   return out;
 }
 
-// Which segments of a freshly loaded playlist to send. `seen` holds the URLs already handled and is
-// updated; the first call (`seen` empty) starts with the newest `startCount` segments.
+// Segments remembered after they left the playlist (which lists 6): ~3 min.
+const SEEN_SEGMENTS = 30;
+
+// Which segments of a freshly loaded playlist to send. `seen` holds the URLs already handled, oldest first, and
+// is updated; the first call (`seen` empty) starts with the newest `startCount` segments.
 function newSegments(urls, seen, startCount) {
   if (!seen.size) urls.slice(0, Math.max(0, urls.length - startCount)).forEach((u) => seen.add(u));
   const todo = urls.filter((u) => !seen.has(u));
-  // Forget segments that left the playlist, so the set stays small over days.
-  for (const u of Array.from(seen)) if (!urls.includes(u)) seen.delete(u);
   todo.forEach((u) => seen.add(u));
+  // Forget only the oldest, so the set stays small over days but an outdated playlist doesn't bring back a
+  // segment that was already sent.
+  for (const u of Array.from(seen)) {
+    if (seen.size <= SEEN_SEGMENTS) break;
+    if (!urls.includes(u)) seen.delete(u);
+  }
   return todo;
 }
 

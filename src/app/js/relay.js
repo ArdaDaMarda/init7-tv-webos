@@ -24,6 +24,9 @@ function start() {
       console.warn('[init7tv] relay service failed', msg);
       port = 0;
       bridge = null; // allow a new attempt
+      // Fail now instead of at the timeout below; the player's retry starts the service again.
+      waiters.forEach((w) => w.reject(new Error('relay service failed')));
+      waiters = [];
     }
   };
   bridge.call('luna://' + RELAY_SERVICE + '/start', JSON.stringify({ subscribe: true }));
@@ -33,7 +36,7 @@ function ready() {
   start();
   if (port) return Promise.resolve();
   return new Promise((resolve, reject) => {
-    const w = { resolve };
+    const w = { resolve, reject };
     waiters.push(w);
     setTimeout(() => {
       waiters = waiters.filter((x) => x !== w);

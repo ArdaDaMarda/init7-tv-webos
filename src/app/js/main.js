@@ -385,7 +385,8 @@ async function loadChannels() {
 }
 
 // Fetch the current 6-hour block first so the banner and channel list populate right away,
-// then prefetch the adjacent block(s) to fill the full [-1 h, +6 h] window.
+// then prefetch the next one for the coming 6 h. Past blocks (~3 MB each) are left to the guide, which loads what
+// it shows; programmes still running since the last block come with the current one.
 function epgWindow() {
   if (epgPending) return epgPending;
   const now = Date.now();
@@ -394,7 +395,7 @@ function epgWindow() {
   };
   epgPending = epg
     .ensure(now, now + 1)
-    .then(() => epg.ensure(now - 3600000, now + 6 * 3600000))
+    .then(() => epg.ensure(now, now + 6 * 3600000))
     .then(clear, clear);
   return epgPending;
 }

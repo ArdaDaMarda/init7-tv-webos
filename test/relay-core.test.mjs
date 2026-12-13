@@ -144,11 +144,25 @@ test('parsePlaylist returns absolute segment URLs on allowed hosts', () => {
   ]);
 });
 
+test('newSegments sends nothing again for an outdated playlist and forgets only old segments', () => {
+  const seen = new Set();
+  const playlist = (first) => Array.from({ length: 6 }, (_, i) => 's' + (first + i));
+  assert.deepEqual(newSegments(playlist(1), seen, 2), ['s5', 's6']);
+  assert.deepEqual(newSegments(playlist(3), seen, 2), ['s7', 's8']);
+  // An older playlist again, then the current one: nothing is repeated or lost.
+  assert.deepEqual(newSegments(playlist(1), seen, 2), []);
+  assert.deepEqual(newSegments(playlist(4), seen, 2), ['s9']);
+
+  // Hours later the set is still small, and every segment was sent once.
+  for (let n = 5; n <= 2000; n++) assert.deepEqual(newSegments(playlist(n), seen, 2), ['s' + (n + 5)]);
+  assert.equal(seen.size, 30);
+});
+
 test('newSegments starts with the newest segments, then follows the playlist', () => {
   const seen = new Set();
   assert.deepEqual(newSegments(['a', 'b', 'c', 'd'], seen, 2), ['c', 'd']);
   assert.deepEqual(newSegments(['a', 'b', 'c', 'd'], seen, 2), []);
   assert.deepEqual(newSegments(['c', 'd', 'e', 'f'], seen, 2), ['e', 'f']);
-  assert.deepEqual([...seen].sort(), ['c', 'd', 'e', 'f']); // a and b left the playlist
+  assert.deepEqual([...seen].sort(), ['a', 'b', 'c', 'd', 'e', 'f']); // a and b are remembered for a while
   assert.deepEqual(newSegments(['x'], new Set(), 2), ['x']);
 });

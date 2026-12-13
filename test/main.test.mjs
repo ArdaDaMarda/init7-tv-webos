@@ -151,7 +151,9 @@ globalThis.fetch = async (url) => {
 const flush = () => new Promise((r) => setImmediate(r));
 
 test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and background pause', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  // Half an hour into a 6-hour EPG block, where a look back of 1 h would reach into the previous one.
+  const now = Date.UTC(2026, 11, 13, 12, 30);
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now });
   // Hold the first EPG block fetch so we can verify the second block isn't requested until the first finishes.
   let releaseFirstEpg;
   epgGates.push(new Promise((r) => (releaseFirstEpg = r)));
@@ -172,6 +174,10 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
     fetchLog.filter((u) => u.includes('epg/')).length >= 2,
     'adjacent EPG block is prefetched after the current block',
   );
+  const blockStarts = fetchLog
+    .filter((u) => u.includes('epg/'))
+    .map((u) => new URL(u).searchParams.get('stop__gte').slice(11, 16));
+  assert.deepEqual([...new Set(blockStarts)], ['12:00', '18:00'], 'no block that is entirely in the past');
 
   // 0. Initial auth was denied: player stopped, banner hidden, status shown; pressing OK retries and recovers.
   const statusEl = getEl('status');
