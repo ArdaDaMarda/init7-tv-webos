@@ -13,7 +13,7 @@ working. Start times are `runningMs` (until playback moves; first frame arrives 
 | Audio switch on HLS channels (`/hls`) | ✅ ~1.4 – 1.6 s HD, ~2 – 2.6 s Full HD, in sync |
 | Full HD SRG channels | ✅ 1080p HEVC, start in ~1.5 – 1.8 s |
 | Guide, banner, channel list, options menu, stream info, favourites, details | ✅ |
-| **Prefer multicast** toggle (HLS ↔ multicast, kept across restarts) | ⚠️ Unit tests only, not yet checked on a TV |
+| **Prefer multicast** toggle (HLS ↔ multicast, kept across restarts) | ⚠️ Plays on the G5 with it on (13 Dec); switching both ways not yet checked |
 | Stream info size with scan ("1920×1080i50") and **Measured** audio row | ⚠️ Unit tests and the relay on live streams, not yet on a TV |
 | Banner badges as a tier list (S violet `FHD`/`HEVC`, A green `HD`/`H.264`, B gray `SD`/`MPEG-2`), no audio badge | ⚠️ Unit tests only, not yet checked on a TV |
 | Audio fallback to track 0, segment retry, 15 s API timeout | ⚠️ Unit tests only, not provoked on a TV |
@@ -22,6 +22,10 @@ working. Start times are `runningMs` (until playback moves; first frame arrives 
 
 ## Open tests on a TV
 
+- [ ] **Slow return to a multicast channel** ([finding](DECISIONS.md#multicast-rejoin)): find the cause by
+      repeating the socket test on another device and another network. The app keeps its behaviour either way.
+- [ ] **Packet loss over hours:** read `RcvbufErrors` in `/proc/net/snmp` before and after an evening of Full HD
+      multicast ([receive buffer](DECISIONS.md#udp-rcvbuf)).
 - [ ] Verify audio content by ear on **13 arte D** → ▶ → Audio → "Français" (French and in sync).
 - [ ] Zap for longer and watch for the black-screen spinner (seen once before `attach(null)`, not reproduced). If it
       recurs, capture `App.startLog` and `/stats`.
@@ -50,20 +54,21 @@ working. Start times are `runningMs` (until playback moves; first frame arrives 
 
 ### Playback & features
 
-- [ ] **Subtitles:** check whether webOS exposes DVB subtitles or teletext natively (`video.textTracks`) before
-      considering relay decoding. Multicast only: Init7's HLS has [neither](API.md#hls-pmt).
-- [ ] **Tell duplicate languages apart on HLS:** an audio-description track shows as a second "Deutsch" there
-      ([HLS PMT](API.md#hls-pmt)); number same-name tracks ("Deutsch 2") instead of guessing.
-- [ ] **"5.1" label from the audio frames:** the PMT's AC-3 layout is missing or wrong on 44 of 150 tracks (Puls 8
-      says mono), and HLS never has it. The frames are read already, for Stream info only
-      ([measured audio](DECISIONS.md#measured-audio)); error correction of labels or a layout badge is later, or never;
-      see [findings](DECISIONS.md#pmt-labels).
+- [ ] **Subtitles** (multicast only): check whether webOS exposes DVB subtitles or teletext natively
+      (`video.textTracks`) before considering relay decoding.
+- [ ] **Tell duplicate languages apart on HLS:** number same-name tracks ("Deutsch 2"), as HLS
+      [drops the audio-description mark](API.md#hls-pmt).
+- [ ] **"5.1" label from the audio frames:** the PMT is missing or wrong on 44 of 150 tracks
+      ([findings](DECISIONS.md#pmt-labels)); later, or never.
 - [ ] **Replay** for accounts with a replay entitlement ([API notes](API.md#replay)); needs a tester with Replay.
+- [ ] **Quick zapping back and forth on multicast:** keep only the previous channel joined for 30 s, so returning takes
+      ~1 s (estimate) instead of [up to ~9 s](DECISIONS.md#multicast-rejoin). Costs up to ~27 Mbit/s and some CPU.
 
 ### Maintenance & distribution
 
 - [ ] **Relay clean-ups:** follow HLS playlists by `#EXT-X-MEDIA-SEQUENCE` and cap concurrent relay clients.
+- [ ] **Batch the `/udp` writes, only if needed:** if playback stutters or `RcvbufErrors` rises. Cuts relay CPU by a
+      third ([measured](DECISIONS.md#relay-cpu)). Batch after the audio filter and flush when a stream ends.
 - [ ] **Mock mode** with recorded API responses for CI.
-- [ ] **Distribution:** install once through the app's own Homebrew Channel repository (`docs/apps.json`) on a TV,
-      publish to Homebrew Channel's default repository, track bigger items as GitHub issues, and let Init7
-      know, including that their HLS remux drops the audio descriptors and teletext ([details](API.md#hls-pmt)).
+- [ ] **Distribution:** the app's own Homebrew Channel repository works on the G5. Next: publish to the default
+      repository, track bigger items as GitHub issues, and tell Init7 about the app and what their HLS remux drops.

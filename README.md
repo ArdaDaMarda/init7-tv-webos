@@ -12,56 +12,26 @@ a programme guide.
 
 <img src="docs/screenshots/audio-tracks.png" alt="Audio track list on Das Erste, with audio description, clean audio and Dolby Digital" width="404">
 
-*The audio track list on Das Erste over multicast, as shown on the TV. Over HLS, Init7 doesn't send the audio
-description and clean audio labels.*
-
-## Features
-
-- **All 242 Init7 channels**: 102 via HLS (start in ~1.3 – 1.8 s until the picture moves) and 140 multicast-only
-  channels through a small relay on the TV itself (~2 – 3.5 s, some ARD/ZDF channels up to ~6.5 s). No extra device or
-  router changes. When you zap quickly, only the channel you stop on loads.
-- **HLS or multicast, your choice:** **Prefer multicast** in the ▶ menu plays the 102 HLS channels over multicast too:
-  the broadcast as sent, with all audio labels and closer to live, but slower to start and dependent on IGMP. The
-  setting is kept, and the app never switches between the two by itself; if one keeps failing, the message says so and
-  points to the setting.
-- **Full HD (1080p HEVC)** upgrade for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2 (replacing
-  their regular 720p feeds)
-- **Programme guide** with now/next banner, programme details, live picture-in-picture, channel filters and day jump
-- **Channel list** with logos, what's on now, favourites and filters (All / ★ / DE / FR / IT / EN / World)
-- **Audio track list** with the broadcaster's labels ("Deutsch · Audio description", "Dolby Digital 5.1"; on HLS
-  channels only with Prefer multicast, because Init7's HLS drops them, see [API notes](docs/API.md#hls-pmt)). Switching
-  stays in A/V sync and takes ~1.1 s on multicast and ~1.4 – 1.6 s on HLS channels (~2 – 2.6 s in Full HD; after a
-  switch on HLS, playback runs ~15 s behind live). Each channel starts on its default audio track.
-- Channel number entry, previous channel (`0` or `▶`), resumes the last channel on start
-- **Stream info** with what the playing stream really carries, read from its own headers: "1920×1080i50 · H.264" or
-  "1280×720p50 · H.264", and the audio, e.g. "AC-3 stereo · 48 kHz · 384 kbit/s" (also where the broadcaster declares
-  5.1)
-- Controls designed for the **LG AI Magic Remote** (no colour buttons needed); classic remotes work too
+*The audio track list on Das Erste over multicast, as shown on the TV.*
 
 > **Not affiliated with Init7 or LG.** It works only on an Init7 internet connection, because Init7 grants stream
 > access by your connection's IP address. No streams, channel logos or official Init7 assets are bundled. Channel data
 > and logos are loaded at runtime from Init7's public endpoints. The app collects **no telemetry**.
 
-## How it works
+## Features
 
-Init7 passes DVB broadcasts through unchanged (MPEG-2/H.264/HEVC, MP2/AC-3), which browser players can't decode, so the
-app uses the TV's native player. That player has two limits, which a small relay service on the TV works around:
-
-- It can't open multicast (`udp://`). The relay joins the multicast group and serves the stream over HTTP.
-- Switching audio tracks inside it loses A/V sync or freezes the picture. The relay delivers a stream with only the
-  chosen track instead, for HLS channels by fetching and filtering Init7's segments itself.
-
-HLS and multicast are kept apart: each channel plays one of them, chosen by **Prefer multicast**, and its track labels
-come from the same transport. Init7's HLS is a remux that drops the audio description and clean audio markers, the
-Dolby Digital channel layout, teletext and subtitles; multicast carries the broadcast unchanged.
-
-Track names, audio-description marks and "5.1" are shown exactly as the broadcaster sends them, even where they are
-wrong (SRF info declares 5.1 and sends stereo); nothing is guessed or corrected. Only Stream info shows what the
-stream really carries, so a mismatch is visible there next to the sent label.
-
-The player would also preroll ~4 s before it starts a live stream; the app turns that off with an undocumented
-webOS player option. The relay keeps the last 6 s of the channel and sends them at once, so a reload or an audio
-switch on a multicast channel takes ~1 s. Details: [Decisions & findings](docs/DECISIONS.md).
+- **All 242 Init7 channels**, including the 140 multicast-only ones, with no extra device or router changes
+- **Full HD (1080p HEVC)** for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2
+- **Fast channel changes:** ~1.3 – 1.8 s on the 102 HLS channels, ~2 – 3.5 s on most multicast channels (up to ~6.5 s on
+  some ARD/ZDF channels, [up to ~9 s](docs/DECISIONS.md#multicast-rejoin) when you return to one within ~12 s)
+- **Programme guide** with now/next banner, programme details, live picture-in-picture, channel filters and day jump
+- **Channel list** with logos, what's on now, favourites and filters (All / ★ / DE / FR / IT / EN / World)
+- **Audio tracks** with the broadcaster's labels, switched in A/V sync in ~1 – 2.6 s
+- **HLS or multicast, your choice:** **Prefer multicast** in the ▶ menu plays every channel as broadcast, closer to live
+  and with [all audio labels](docs/API.md#hls-pmt), but starts slower and needs IGMP on your network
+- **Stream info** with what the stream really carries, e.g. "1920×1080i50 · H.264" and "AC-3 stereo · 48 kHz"
+- Channel number entry, previous channel, resumes the last channel on start
+- Designed for the **LG AI Magic Remote** (no colour buttons needed); classic remotes work too
 
 ## Install
 
@@ -144,6 +114,13 @@ The pointer works as well: click rows, guide cells, or the picture.
 Other models are untested: the code targets webOS 5, but codec and multicast support may differ. Please report your
 TV in a [compatibility issue](../../issues/new/choose).
 
+## How it works
+
+Init7 sends the broadcasts in their original codecs, which browser players can't decode, so the app uses the TV's native
+player. That player can't open multicast and can't switch audio tracks cleanly, so a small relay service on the TV
+serves multicast over HTTP and delivers streams with only the chosen audio track. Labels are shown as the broadcaster
+sends them, even where they are wrong. More in [Decisions & findings](docs/DECISIONS.md).
+
 ## Documentation
 
 - [Decisions & findings](docs/DECISIONS.md): the LG player's limits, the relay and its tricks
@@ -166,10 +143,8 @@ versions 1.1.0 and 1.2.0 of the [changelog](CHANGELOG.md).
 - **Full HD (1080p HEVC)** für SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 und RSI LA 2.
 - **EPG / Programmführer** mit Live-Bild-in-Bild, Favoriten, Sprachfiltern und lippensynchroner Tonspur-Auswahl
   (inkl. Dolby Digital, Audiodeskription, Klare Sprache).
-- **HLS oder Multicast nach Wahl:** Mit **Multicast bevorzugen** („Prefer multicast“ im ▶-Menü) laufen auch die
-  HLS-Sender über Multicast — näher am Live-Signal und mit allen Tonspur-Bezeichnungen (Init7s HLS lässt
-  Audiodeskription, Klare Sprache und 5.1 weg), dafür etwas langsamer beim Senderwechsel. Die Einstellung bleibt
-  gespeichert; die App wechselt nie von selbst.
+- **HLS oder Multicast nach Wahl:** Mit **Prefer multicast** im ▶-Menü laufen auch die HLS-Sender über Multicast:
+  näher am Live-Signal und mit allen Tonspur-Bezeichnungen, dafür etwas langsamer beim Senderwechsel.
 - **Installation:** Kostenlos über den LG **Developer Mode** (`.ipk` aus den [Releases](../../releases)) oder auf
   gerooteten LG TVs direkt am Fernseher: im Homebrew Channel unter Einstellungen (Zahnrad) → **Add repository** die
   Adresse `https://ardadamarda.github.io/init7-tv-webos/apps.json` eintragen, dann **TV for Init7** öffnen und
