@@ -119,13 +119,31 @@ export function createEpgStore(load, clock = Date.now) {
 
   const list = (id) => byChannel.get(id) || [];
 
+  // Both stop at the first programme past the window: the lists are sorted by start.
+  function at(id, t) {
+    for (const p of list(id)) {
+      if (p.start > t) break;
+      if (t < p.stop) return p;
+    }
+    return null;
+  }
+
+  function range(id, from, to) {
+    const out = [];
+    for (const p of list(id)) {
+      if (p.start >= to) break;
+      if (p.stop > from) out.push(p);
+    }
+    return out;
+  }
+
   return {
     ensure,
     prune,
     loading,
     onChange: (fn) => listeners.add(fn),
-    at: (id, t) => list(id).find((p) => p.start <= t && t < p.stop) || null,
-    range: (id, from, to) => list(id).filter((p) => p.stop > from && p.start < to),
+    at,
+    range,
     nowNext(id, t = Date.now()) {
       const arr = list(id);
       const i = arr.findIndex((p) => p.stop > t);

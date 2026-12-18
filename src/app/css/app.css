@@ -155,6 +155,7 @@ body.guide-open #video {
   color: var(--dim);
   font-size: 34px;
   margin-right: 18px;
+  font-variant-numeric: tabular-nums;
 }
 .b-name {
   font-size: 42px;
@@ -205,6 +206,7 @@ body.guide-open #video {
   margin-left: auto;
   font-size: 44px;
   font-weight: 300;
+  font-variant-numeric: tabular-nums;
 }
 .b-now {
   margin-top: 22px;
@@ -212,6 +214,7 @@ body.guide-open #video {
 .b-time {
   color: var(--dim);
   font-size: 26px;
+  font-variant-numeric: tabular-nums;
 }
 .b-title {
   margin-top: 4px;
@@ -246,6 +249,7 @@ body.guide-open #video {
   margin-top: 16px;
   font-size: 25px;
   color: #8fb4ff;
+  font-variant-numeric: tabular-nums;
 }
 .b-credits {
   margin-top: 6px;
@@ -271,6 +275,7 @@ body.guide-open #video {
   color: var(--fg);
   font-weight: 500;
   margin: 0 6px;
+  font-variant-numeric: tabular-nums;
 }
 #banner .hints {
   margin-top: 20px;
@@ -318,6 +323,7 @@ body.guide-open #video {
   font-size: 21px;
   color: var(--dim);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .cl-view {
   position: relative;
@@ -352,6 +358,7 @@ body.guide-open #video {
   text-align: right;
   font-size: 26px;
   color: var(--dim);
+  font-variant-numeric: tabular-nums;
 }
 .cl-row .logo {
   width: 100px;
@@ -489,6 +496,7 @@ body.guide-open #video {
 .g-ch {
   font-size: 26px;
   color: var(--dim);
+  font-variant-numeric: tabular-nums;
 }
 .g-ch .live {
   margin-left: 10px;
@@ -513,6 +521,7 @@ body.guide-open #video {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 .g-credits {
   margin-top: 6px;
@@ -567,6 +576,7 @@ body.guide-open #video {
   top: 8px;
   font-size: 24px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .g-tick {
   position: absolute;
@@ -576,6 +586,7 @@ body.guide-open #video {
   border-left: 1px solid var(--line);
   font-size: 24px;
   color: var(--dim);
+  font-variant-numeric: tabular-nums;
 }
 .g-row {
   position: relative;
@@ -602,6 +613,7 @@ body.guide-open #video {
   text-align: right;
   font-size: 22px;
   color: var(--dim);
+  font-variant-numeric: tabular-nums;
 }
 .g-chan .logo {
   width: 72px;
@@ -634,6 +646,7 @@ body.guide-open #video {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
 }
 .g-cell .t {
   font-size: 24px;
@@ -692,6 +705,7 @@ body.guide-open #video {
   padding: 0 16px 14px;
   font-size: 26px;
   color: var(--dim);
+  font-variant-numeric: tabular-nums;
 }
 .m-item {
   padding: 14px 20px;
@@ -750,15 +764,24 @@ body.guide-open #video {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 .m-check {
   width: 28px;
   flex: none;
   color: var(--accent);
 }
+.m-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .m-purpose {
   color: #8fb4ff;
   font-size: 28px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .m-item.focus .m-check,
 .m-item.focus .m-purpose {
@@ -768,6 +791,7 @@ body.guide-open #video {
   margin-left: auto;
   color: var(--dim);
   font-size: 24px;
+  flex: none;
 }
 
 /* ---- Small overlays ---- */
@@ -783,6 +807,7 @@ body.guide-open #video {
   font-weight: 600;
   text-align: center;
   z-index: 30;
+  font-variant-numeric: tabular-nums;
 }
 #toast {
   position: absolute;

@@ -73,6 +73,16 @@ measurement.
 - **Multicast (`/measure`):** reads only from the first request until 12 s after the last, each stream at most every
   4 s, from packets the feed receives anyway; it never joins a group. After the first read, video is read again only
   from a PES marked as a keyframe (`random_access_indicator`). 233.50.230.5 marks them only every ~2.7 s.
+- **Video bitrate, multicast only:** the feed counts the video's TS packets (188 bytes each, as `tools/ts-info.py`
+  does) while it measures; `/measure` divides them by the time since the previous request and shows nothing for a
+  window under 0.8 s. Stream info asks every 1 s on both transports and stays open until BACK (other
+  menu pages close after 15 s), so the rate can be watched. 1 s is steady enough: over 30 s, fixed-rate channels
+  stayed within 0.05 Mbit/s (SRF 1 FHD 25.6, Das Erste 9.0) and the others moved smoothly with the picture (SRF 1
+  3.1 – 7.8, ZDFneo 10.1 – 13.0). HLS would need the count from the segments the relay streams, wired to
+  `/hlsmeasure`: not worth it. On HLS the 1 s costs one playlist request to Init7 per second while the page is open
+  (a few hundred bytes; segments are still read once each), accepted so both transports behave the same. The PMT's `maximum_bitrate` descriptor (`0x0E`) is not used:
+  in a scan of all 248 multicast channels (2026-12) 163 had none, ~33 a ceiling 2 – 30× the real rate (SRF, RTS and
+  RSI say 15 Mbit/s for 3 – 8, ITV 48 for ~6) and RTL (Schweiz) 1.11 for ~5; it matched only where the rate is fixed.
 - **HLS (`/hlsmeasure`):** reads the newest segment with `Range` until every stream has been read (≤ 2 MB; audio frames
   sit up to ~600 KB in), each segment once.
 - **What frames can't tell:** AC-3 `bsmod` is 0 on every track, so an audio-description mark that HLS drops can't be

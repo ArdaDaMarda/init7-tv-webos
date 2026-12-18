@@ -159,6 +159,21 @@ test('createFrameMeter reads each track of the PMT, in PMT order, also from PES 
   ]);
 });
 
+test('createFrameMeter measures the video bitrate per window of at least 0.8 s', () => {
+  const meter = createFrameMeter(1000, createPmtScanner()(Buffer.concat([pat, pmt])));
+  assert.equal(meter.videoKbps(5000), null, 'no video seen yet');
+  // 12 TS packets per PES; audio and PSI packets don't count.
+  meter.scan(Buffer.concat([pes(256, SPS_720P50, 2208), pes(257, ac3(0x1c, 0x40), 368)]), 1000);
+  meter.scan(pes(256, SPS_720P50, 2208), 1500);
+  assert.equal(meter.videoKbps(1500), null, 'window of 0.5 s: too short, keeps counting');
+  meter.scan(pes(256, SPS_720P50, 2208), 2000);
+  assert.equal(meter.videoKbps(2000), Math.round((3 * 12 * 188 * 8) / 1000)); // 3 PES since the first packet at 1000
+  // A new window starts at each answer.
+  meter.scan(pes(256, SPS_720P50, 2208, true), 2500); // with an adaptation field: 13 packets
+  assert.equal(meter.videoKbps(3000), Math.round((13 * 188 * 8) / 1000));
+  assert.equal(meter.videoKbps(4000), 0, 'nothing received: 0, not null');
+});
+
 test('createFrameMeter reads a track again only after everyMs, so a change shows up', () => {
   const meter = createFrameMeter(1000);
   meter.scan(Buffer.concat([pat, pmt, pes(257, ac3(0x1c, 0x40), 368)]), 0);

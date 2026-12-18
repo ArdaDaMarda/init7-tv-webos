@@ -141,12 +141,19 @@ function choose(i) {
 function toggleFav() {
   const ch = items[focus];
   if (!ch) return;
-  actions.toast((channels.toggleFav(ch.id) ? 'Added to' : 'Removed from') + ' favourites: ' + ch.name);
+  const added = channels.toggleFav(ch.id);
+  actions.toast((added ? 'Added to' : 'Removed from') + ' favourites: ' + ch.name);
   if (tab === 'fav') {
     items = channels.favourites();
     focus = Math.min(focus, Math.max(0, items.length - 1));
+    render();
+    return;
   }
-  render();
+  // Other tabs keep their rows: only the star of the focused row changes.
+  const el = rendered.get(focus);
+  const nameEl = el && el.querySelector('.cl-name');
+  if (nameEl) nameEl.innerHTML = esc(ch.name) + (added ? ' <span class="fav">★</span>' : '');
+  else render();
 }
 
 // Magic Remote pointer support.

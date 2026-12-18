@@ -48,8 +48,10 @@ HLS, `/udp` and `/info` for multicast. Nothing falls back from one to the other
 - **UI:** each overlay (`banner`, `chlist`, `guide`, `menu`) has `show/hide/visible/onKey`; `main.js` routes keys and
   overlays call `actions.*` so modules have no cycles. `chlist.js` virtualizes rows; `guide.js` adds a filter/day
   toolbar and resizes `<video>` for picture-in-picture (`body.guide-open`); `menu.js` holds the audio and stream-info
-  submenus. Stream info asks `/measure` or `/hlsmeasure` (`player.measure()`) on opening and every 5 s for the
-  size, scan and frame rate ("1920×1080i50") and the playing track's audio frames (`measure-text.js` names them).
+  submenus. Stream info stays open until BACK (or the app goes to the background) and asks `/measure` or
+  `/hlsmeasure` (`player.measure()`) on opening and then every 1 s for the size, scan and
+  frame rate ("1920×1080i50"), on multicast the video bitrate, and the playing track's audio frames
+  (`measure-text.js` names them).
 
 ## Relay (`src/service`)
 
@@ -64,8 +66,8 @@ alive. Pure helpers (PMT parsing, CRC-32, audio filter, stream buffer, video and
 | `/hls?track=<n>&url=<playlist>` | An HLS channel as one endless MPEG-TS stream with only track n |
 | `/info/<group>:<port>` | Video codec and audio tracks from the channel's feed, as JSON; a channel that isn't playing is joined for it and left after 10 s (at once while another plays) |
 | `/hlsinfo?url=<playlist>` | The same from a 64 KB `Range` probe of the newest HLS segment (`source: 'hls'`, no PIDs); never joins multicast |
-| `/measure/<group>:<port>` | What a playing channel's stream carries: `video` (`{ codec, width, height, scan, fps }` from the sequence header / SPS) and `audio` (`{ format, layout, kbps, hz }` per track, PMT order); never joins |
-| `/hlsmeasure?url=<playlist>` | The same from the newest HLS segment (`Range`, until every stream has been read, ≤ 2 MB) |
+| `/measure/<group>:<port>` | What a playing channel's stream carries: `video` (`{ codec, width, height, scan, fps }` from the sequence header / SPS) `audio` (`{ format, layout, kbps, hz }` per track, PMT order) and `videoKbps` (video bitrate since the previous request, `null` on the first); never joins |
+| `/hlsmeasure?url=<playlist>` | The same from the newest HLS segment (`Range`, until every stream has been read, ≤ 2 MB), without `videoKbps` |
 | `/stats` | Counters, joined channels (with the UDP receive buffer `rcvbuf` and `rejoins`) and the last 30 requests |
 
 ## Build

@@ -28,6 +28,8 @@ let row = 0;
 let top = 0;
 let cursor = 0; // time the focus is anchored to
 let viewStart = 0;
+let gridTop = -1; // rows and hours the grid DOM was built for (renderFocus)
+let gridView = -1;
 
 root.innerHTML = `
   <div class="g-backdrop"></div>
@@ -124,6 +126,8 @@ function renderGrid() {
   const viewEnd = viewStart + SPAN;
   const px = (t) => ((t - viewStart) / SPAN) * LINE_W;
   const fp = focused();
+  gridTop = list.length ? top : -1;
+  gridView = viewStart;
 
   let html = `<div class="g-timebar"><span class="g-day">${day(viewStart)}</span>`;
   for (let t = viewStart; t < viewEnd; t += SLOT) {
@@ -178,10 +182,48 @@ function renderGrid() {
   grid.innerHTML = html;
 }
 
+// Moves the grid's focus marks without rebuilding it: the focused row and the focused programme's cell.
+function syncGridFocus() {
+  grid.querySelectorAll('.g-row.active').forEach((el) => el.classList.remove('active'));
+  grid.querySelectorAll('.g-cell.focus').forEach((el) => el.classList.remove('focus'));
+  if (inBar) return;
+  const rowEl = grid.querySelector(`.g-row[data-r="${row}"]`);
+  if (!rowEl) return;
+  rowEl.classList.add('active');
+  const empty = rowEl.querySelector('.g-cell.empty');
+  const fp = focused();
+  if (empty) {
+    empty.classList.add('focus');
+  } else if (fp) {
+    const t = String(Math.max(fp.start, viewStart));
+    const cells = rowEl.querySelectorAll('.g-cell');
+    for (let i = 0; i < cells.length; i++) {
+      if (cells[i].dataset.t === t) {
+        cells[i].classList.add('focus');
+        break;
+      }
+    }
+  }
+}
+
 function render() {
   renderToolbar();
   renderInfo();
   renderGrid();
+  renderHints();
+  epg.ensure(viewStart - SLOT, viewStart + SPAN + 6 * 3600000);
+}
+
+// For focus moves only (keys, pointer): while the grid shows the same rows and hours, only the focus marks
+// move. Anything else calls render(), which always rebuilds.
+function renderFocus() {
+  if (!list.length || top !== gridTop || viewStart !== gridView) {
+    render();
+    return;
+  }
+  renderToolbar();
+  renderInfo();
+  syncGridFocus();
   renderHints();
   epg.ensure(viewStart - SLOT, viewStart + SPAN + 6 * 3600000);
 }
@@ -222,14 +264,14 @@ function moveTime(dir) {
   keepVisible();
   // Anchor to the visible part so vertical moves pick what is on screen.
   cursor = Math.max(cursor, viewStart);
-  render();
+  renderFocus();
 }
 
 function moveRow(delta) {
   if (!list.length) return;
   row = Math.max(0, Math.min(list.length - 1, row + delta));
   keepVisible();
-  render();
+  renderFocus();
 }
 
 function jumpTo(t) {
@@ -256,7 +298,7 @@ function moveUp(rows) {
   }
   inBar = true;
   barIdx = tabBarIdx();
-  render();
+  renderFocus();
 }
 
 function activateBar(idx) {
@@ -309,7 +351,7 @@ grid.addEventListener('click', (e) => {
     inBar = false;
     row = r;
     cursor = t;
-    render();
+    renderFocus();
   }
 });
 
@@ -317,16 +359,16 @@ function barKey(k) {
   switch (k) {
     case K.LEFT:
       barIdx = (barIdx + BAR.length - 1) % BAR.length;
-      render();
+      renderFocus();
       break;
     case K.RIGHT:
       barIdx = (barIdx + 1) % BAR.length;
-      render();
+      renderFocus();
       break;
     case K.DOWN:
       if (list.length) {
         inBar = false;
-        render();
+        renderFocus();
       }
       break;
     case K.UP:

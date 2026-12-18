@@ -68,8 +68,8 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
   user-defined values (editorial `0x17`–`0x1f`) stay unknown; AC-3 `component_type` `0x00` is mono as sent. Known
   broadcaster mistakes (Puls 8 "mono", SRF info "5.1") are shown as sent. `tools/ts-info.py` mirrors the same rules.
 - **Measured values only in Stream info:** the relay reads the video sequence header / SPS (scan, frame rate) and the
-  audio frame headers (`/measure`, `/hlsmeasure`, `createFrameMeter`) for Stream info; labels, menu and banner never
-  use them. The banner shows only resolution (`videoHeight`) and the video codec as tier badges, no audio badge. A
+  audio frame headers (`/measure`, `/hlsmeasure`, `createFrameMeter`), on multicast also the video bitrate, for Stream
+  info; labels, menu and banner never use them. The banner shows only resolution (`videoHeight`) and the video codec as tier badges, no audio badge. A
   feed measures only while asked and never joins a group for it. See DECISIONS → [measured-audio](docs/DECISIONS.md#measured-audio).
 - **The app stays open for days.** Cached data must expire (guide 3 h, lineup 6 h).
 - **EPG optional fields are often empty;** show a detail only when it exists.

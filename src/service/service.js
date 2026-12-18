@@ -53,11 +53,11 @@ const HLS_SEGMENT_TTL = 3000;
 const HLS_PLAYLIST_TTL = 500;
 const HLS_CACHE_MAX_BYTES = 64 * 1024 * 1024;
 const HLS_INFO_BYTES = 64 * 1024; // PAT + PMT sit at the start of every Init7 HLS segment
-// Audio frame headers for Stream info (/measure, /hlsmeasure). A feed reads them only while asked: from the
-// first request until METER_IDLE_MS after the last, each stream's header at most every METER_EVERY_MS
-// (Stream info asks every 5 s).
+// Stream headers for Stream info (/measure, /hlsmeasure), on multicast also the video bitrate. A feed reads them
+// only while asked: from the first request until METER_IDLE_MS after the last, each stream's header at most every
+// METER_EVERY_MS (Stream info asks every 1 s).
 const METER_EVERY_MS = 4000;
-const METER_IDLE_MS = 12000; // Stream info asks every 5 s: two missed requests
+const METER_IDLE_MS = 12000; // Stream info asks every 1 s; covers a few missed requests
 const METER_WAIT_MS = 2000; // a new meter waits this long for every track's first frame
 // The first frame of each track sits 80 - 400 KB into an HD segment, up to ~600 KB in Full HD (measured).
 const HLS_MEASURE_BYTES = 2 * 1024 * 1024;
@@ -749,9 +749,10 @@ function replyJson(res, body) {
   res.end(JSON.stringify(body));
 }
 
-// GET /measure/<group>:<port>: the audio frame headers of a channel that is playing over multicast,
-// { audio: [{ format, layout, kbps, hz } | null], source: 'multicast' } in PMT order. Never joins a group:
-// the feed reads the headers from the packets it receives anyway, for METER_IDLE_MS after each request.
+// GET /measure/<group>:<port>: the stream headers of a channel that is playing over multicast,
+// { video, audio: [{ format, layout, kbps, hz } | null], videoKbps, source: 'multicast' } with audio in PMT order;
+// videoKbps = the video's bitrate since the previous request (null on the first). Never joins a group: the feed
+// reads the packets it receives anyway, for METER_IDLE_MS after each request.
 function measure({ group, port }, res) {
   const feed = feeds.get(group + ':' + port);
   if (!feed) return replyJson(res, { audio: null, error: 'not playing' });
@@ -765,7 +766,11 @@ function measure({ group, port }, res) {
       return;
     }
     const result = meter ? meter.result() : { audio: null };
-    replyJson(res, Object.assign(result, { source: 'multicast' }, result.audio ? {} : { error: 'no PMT yet' }));
+    const videoKbps = meter ? meter.videoKbps(Date.now()) : null;
+    replyJson(
+      res,
+      Object.assign(result, { videoKbps, source: 'multicast' }, result.audio ? {} : { error: 'no PMT yet' }),
+    );
   };
   check();
 }

@@ -5,6 +5,15 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Stream info shows the video bitrate on multicast, updated every second ("1280×720p50 · H.264 · 5.9 Mbit/s"). The
+  page now refreshes every 1 s instead of 5 s on both transports.
+
+### Changed
+
+- Stream info stays open until BACK instead of closing after 15 s, so its measured values can be watched.
+
 ## [1.5.1] - 2026-12-13
 
 ### Added

@@ -357,8 +357,8 @@ function selectAudio(i) {
 
 // What the relay reads from the stream itself, for Stream info only (labels and badges stay with the PMT):
 // { video: { codec, width, height, scan, fps } | null, audio: { format, layout, kbps, hz } | null } for the
-// playing track; null where the stream carried nothing readable. Rejects without the relay (desktop) or when
-// the relay has no answer.
+// playing track; null where the stream carried nothing readable. videoKbps: the measured video bitrate, multicast
+// only, null on the first answer and on HLS. Rejects without the relay (desktop) or when the relay has no answer.
 function measure() {
   const s = session;
   if (!s || !window.PalmServiceBridge) return Promise.reject(new Error('no relay'));
@@ -374,7 +374,11 @@ function measure() {
     .then((m) => {
       if (session !== s) throw new Error('channel changed');
       if (!m.audio) throw new Error(m.error || 'no answer');
-      return { video: m.video || null, audio: m.audio[i] || null };
+      return {
+        video: m.video || null,
+        audio: m.audio[i] || null,
+        videoKbps: typeof m.videoKbps === 'number' ? m.videoKbps : null,
+      };
     });
 }
 

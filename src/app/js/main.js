@@ -341,6 +341,7 @@ document.addEventListener(
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
+    menu.hide(); // Stream info would keep measuring: it doesn't close by itself
     player.suspend();
   } else if (authDenied) {
     start();

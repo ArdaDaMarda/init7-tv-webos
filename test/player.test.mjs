@@ -631,6 +631,7 @@ test('measure asks the transport that plays for the video and the playing trackâ
   const vid = { codec: 'H.264', width: 1920, height: 1080, scan: 'interlaced', fps: 25 };
   infoResponse = (url) => {
     fetched.push(url);
+    if (url.includes('/measure/')) return { video: vid, audio: [mp2, ac3], videoKbps: 5875 };
     return url.includes('measure') ? { video: vid, audio: [mp2, ac3] } : { audio: null };
   };
   try {
@@ -639,7 +640,7 @@ test('measure asks the transport that plays for the video and the playing trackâ
     video.audioTracks = [];
     player.play(mc);
     await settle();
-    assert.deepEqual(await player.measure(), { video: vid, audio: mp2 });
+    assert.deepEqual(await player.measure(), { video: vid, audio: mp2, videoKbps: 5875 });
     assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/measure/233.50.230.40:5000');
     // Second track: entry 2 of the PMT-ordered answer.
     video.audioTracks = [{ language: 'deu' }, { language: 'eng' }];
@@ -648,7 +649,7 @@ test('measure asks the transport that plays for the video and the playing trackâ
     player.selectAudio(1);
     await settle();
     fire('playing');
-    assert.deepEqual(await player.measure(), { video: vid, audio: ac3 });
+    assert.deepEqual(await player.measure(), { video: vid, audio: ac3, videoKbps: 5875 });
 
     // HLS: /hlsmeasure for the playlist, never multicast.
     const hls = { id: '233.50.230.41:5000', hls: 'https://api.tv.init7.net/ch41/index.m3u8' };
@@ -656,7 +657,7 @@ test('measure asks the transport that plays for the video and the playing trackâ
     player.play(hls);
     fire('playing');
     await settle();
-    assert.deepEqual(await player.measure(), { video: vid, audio: mp2 });
+    assert.deepEqual(await player.measure(), { video: vid, audio: mp2, videoKbps: null }); // multicast only
     assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/hlsmeasure?url=' + encodeURIComponent(hls.hls));
 
     // A delivery switch clears the track list; until the new stream reports it, the chosen track 2 is measured.
@@ -665,7 +666,7 @@ test('measure asks the transport that plays for the video and the playing trackâ
     fire('playing');
     player.setPreferMulticast(true);
     await settle();
-    assert.deepEqual(await player.measure(), { video: vid, audio: ac3 });
+    assert.deepEqual(await player.measure(), { video: vid, audio: ac3, videoKbps: 5875 });
     assert.equal(fetched[fetched.length - 1], 'http://127.0.0.1:8077/measure/233.50.230.41:5000');
 
     // No answer from the relay: rejected, so Stream info shows nothing measured.

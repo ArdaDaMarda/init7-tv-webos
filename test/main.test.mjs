@@ -417,6 +417,21 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // pressing OK re-enters Stream info
   assert.equal(getEl('menu').classList.contains('info'), true);
   assert.match(getEl('menu').innerHTML, /Retries[\s\S]*1 · last: playback error, 0 s ago/);
+  t.mock.timers.tick(60000); // Stream info stays until BACK
+  assert.equal(getEl('menu').classList.contains('hidden'), false);
+  doc.emit('keydown', { keyCode: 461, key: 'Back' }); // the main menu closes 15 s after the last key
+  t.mock.timers.tick(14000);
+  assert.equal(getEl('menu').classList.contains('hidden'), false);
+  t.mock.timers.tick(1000);
+  assert.equal(getEl('menu').classList.contains('hidden'), true);
+  doc.emit('keydown', { keyCode: 39, key: 'ArrowRight' }); // open options menu
+  doc.hidden = true; // going to the background closes it
+  doc.emit('visibilitychange');
+  assert.equal(getEl('menu').classList.contains('hidden'), true);
+  doc.hidden = false;
+  doc.emit('visibilitychange');
+  doc.emit('keydown', { keyCode: 39, key: 'ArrowRight' }); // open options menu
+  assert.equal(getEl('menu').classList.contains('hidden'), false);
   videoEl.emit('click'); // clicking live video closes open menu
   assert.equal(getEl('menu').classList.contains('hidden'), true);
 

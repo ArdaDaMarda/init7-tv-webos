@@ -706,6 +706,7 @@ test('/measure reads frame headers only from a feed that is playing and never jo
       { format: 'MP2', layout: 'stereo', kbps: 256, hz: 48000 },
       { format: 'MP2', layout: 'mono', kbps: 256, hz: 48000 },
     ],
+    videoKbps: null, // the first answer, given at once: a bitrate needs a window of 0.8 s
     source: 'multicast',
   });
   client.destroy();

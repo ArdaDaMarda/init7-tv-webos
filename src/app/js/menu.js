@@ -5,7 +5,7 @@ import { banner } from './banner.js';
 import { channels } from './channels.js';
 import { APP_VERSION } from './config.js';
 import { player } from './player.js';
-import { frameText, videoText } from './measure-text.js';
+import { frameText, rateText, videoText } from './measure-text.js';
 import { labelText } from './tracks.js';
 import { KEY as K, esc } from './util.js';
 
@@ -38,10 +38,12 @@ let mainFocus = 0;
 let timer = 0;
 
 // Stream info's measured values, read by the relay from the stream: the video's size, scan and frame rate
-// ("1920×1080i50") in the Video row, the playing track's audio frame header in the "Measured" row. Measured on opening the page
-// and every MEASURE_MS while it stays open.
-const MEASURE_MS = 5000;
-let measured = null; // { video, audio } texts of the last answer, null while the first one is pending
+// ("1920×1080i50") and, on multicast, its bitrate in the Video row, the playing track's audio frame header in the
+// "Measured" row. Measured on opening the page and every MEASURE_MS while it stays open: a live bitrate on
+// multicast; on HLS a new segment's headers (a playlist request to Init7 each time, a segment only when new).
+const MEASURE_MS = 1000;
+const HIDE_MS = 15000; // the menu closes after this long without a key; Stream info stays until BACK
+let measured = null; // { video, rate, audio } texts of the last answer, null while the first one is pending
 let measureTimer = 0;
 let measureRun = 0; // answers of an earlier run (page closed or reopened) are ignored
 
@@ -52,8 +54,13 @@ function startMeasure() {
   const run = measureRun;
   const step = () => {
     player.measure().then(
-      (m) => done({ video: videoText(m.video), audio: m.audio ? frameText(m.audio) : 'no audio frame found' }),
-      () => done({ video: '', audio: '–' }),
+      (m) =>
+        done({
+          video: videoText(m.video),
+          rate: rateText(m.videoKbps),
+          audio: m.audio ? frameText(m.audio) : 'no audio frame found',
+        }),
+      () => done({ video: '', rate: '', audio: '–' }),
     );
   };
   const done = (texts) => {
@@ -151,7 +158,7 @@ function infoRows() {
   const res = info.width && info.height ? `${info.width}×${info.height}` : '';
   // The stream's own size with scan and rate once measured; until then (and on desktop) the decoder's size.
   const size = (measured && measured.video) || res;
-  const videoVal = [size, info.videoCodec].filter(Boolean).join(' · ') || '–';
+  const videoVal = [size, info.videoCodec, measured && measured.rate].filter(Boolean).join(' · ') || '–';
   const rows = [
     ['Delivery', VIA_LABELS[info.via] || info.via],
     ['Video', videoVal],
@@ -175,6 +182,7 @@ function buildItems(m) {
 function setMode(m, keepMainFocus = false) {
   if (mode === 'main' && m !== 'main') mainFocus = focus;
   mode = m;
+  armTimer();
   if (m === 'info') startMeasure();
   else stopMeasure();
   items = buildItems(m);
@@ -221,15 +229,28 @@ function render() {
     </div>`;
 }
 
+// Up/down and the pointer move only the focus mark; render() builds the page.
+function syncFocus() {
+  const els = root.querySelectorAll('.m-item');
+  if (!els.length) {
+    render();
+    return;
+  }
+  for (let i = 0; i < els.length; i++) {
+    els[i].classList.toggle('focus', Number(els[i].dataset.i) === focus);
+  }
+}
+
 function hide() {
   clearTimeout(timer);
   stopMeasure();
   root.classList.add('hidden');
 }
 
+// Stream info updates itself and needs a few seconds for the bitrate, so it doesn't close by itself.
 function armTimer() {
   clearTimeout(timer);
-  timer = setTimeout(hide, 15000);
+  if (mode !== 'info') timer = setTimeout(hide, HIDE_MS);
 }
 
 function activate(i) {
@@ -247,7 +268,7 @@ root.addEventListener('mousemove', (e) => {
   const el = e.target.closest('.m-item');
   if (el && Number(el.dataset.i) !== focus) {
     focus = Number(el.dataset.i);
-    render();
+    syncFocus();
   }
   armTimer();
 });
@@ -278,13 +299,13 @@ export const menu = {
       case K.UP:
         if (items.length) {
           focus = (focus + items.length - 1) % items.length;
-          render();
+          syncFocus();
         }
         break;
       case K.DOWN:
         if (items.length) {
           focus = (focus + 1) % items.length;
-          render();
+          syncFocus();
         }
         break;
       case K.OK:

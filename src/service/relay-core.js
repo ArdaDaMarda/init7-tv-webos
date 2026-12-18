@@ -591,6 +591,10 @@ function videoSequenceInfo(codec, es) {
 const AUDIO_PROBE = 320;
 const VIDEO_PROBE = 2048;
 
+// The video bitrate is averaged over at least this long: a shorter window (right after a meter starts) reports none.
+// Stream info asks every 1 s.
+const RATE_MIN_MS = 800;
+
 // TS packet at `i` has an adaptation field with random_access_indicator set.
 const randomAccess = (chunk, i) => (chunk[i + 3] & 0x20) !== 0 && chunk[i + 4] > 0 && (chunk[i + 5] & 0x40) !== 0;
 
@@ -612,11 +616,15 @@ function readPes(t, now) {
 // header / SPS. Feed chunks to `scan(chunk, now)`; a stream is read again at most every `everyMs` (Infinity:
 // only the first). `pmt` ({ video, audio } as from createPmtScanner) skips waiting for the next PMT. `result()` = { video: info | null, audio: [frame | null] } with audio in PMT order (the
 // app's track index); audio is null until the PMT is seen. `complete()` = every stream has been read.
+// `videoKbps(now)` = the video's bitrate (its TS packets) since the previous call (or since its first packet), then starts
+// a new window; null while that window is shorter than RATE_MIN_MS. Needs real times in `scan` (multicast).
 function createFrameMeter(everyMs, pmt) {
   const scanPmt = createPmtScanner();
   let audio = null;
   let video = null;
   let byPid = null;
+  let rateFrom = null; // start of the current bitrate window: the first video packet, then the last videoKbps()
+  let rateBytes = 0;
   const stream = (s, isVideo) => ({
     pid: s.pid,
     codec: s.codec,
@@ -643,6 +651,10 @@ function createFrameMeter(everyMs, pmt) {
         if (chunk[i] !== 0x47) continue;
         const t = byPid.get(((chunk[i + 1] & 0x1f) << 8) | chunk[i + 2]);
         if (!t) continue;
+        if (t.video) {
+          if (rateFrom === null) rateFrom = now;
+          rateBytes += 188; // whole TS packets, as tools/ts-info.py counts
+        }
         const pusi = (chunk[i + 1] & 0x40) !== 0;
         if (!pusi && !t.parts) continue;
         const pl = packetPayload(chunk, i);
@@ -662,6 +674,13 @@ function createFrameMeter(everyMs, pmt) {
     },
     result: () => ({ video: video ? video.info : null, audio: audio ? audio.map((t) => t.info) : null }),
     complete: () => !!audio && audio.length > 0 && audio.every((t) => t.info) && (!video || !!video.info),
+    videoKbps(now) {
+      if (rateFrom === null || now - rateFrom < RATE_MIN_MS) return null;
+      const kbps = Math.round((rateBytes * 8) / (now - rateFrom)); // bits per ms = kbit/s
+      rateFrom = now;
+      rateBytes = 0;
+      return kbps;
+    },
   };
 }
 

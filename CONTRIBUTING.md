@@ -71,8 +71,8 @@ relay can be queried with `fetch()` from the app's console (`<group>:<port>` is 
 | `http://127.0.0.1:8077/stats` | Counters, joined channels (with the UDP receive buffer `rcvbuf`), the last 30 requests |
 | `http://127.0.0.1:8077/info/<group>:<port>` | The channel's video codec and audio tracks from the multicast PMT |
 | `http://127.0.0.1:8077/hlsinfo?url=<encoded playlist URL>` | The same from the newest HLS segment (as used in HLS mode; see [what HLS drops](docs/API.md#hls-pmt)) |
-| `http://127.0.0.1:8077/measure/<group>:<port>` | Video scan and frame rate, and each track's audio frame header, of the multicast channel that is playing |
-| `http://127.0.0.1:8077/hlsmeasure?url=<encoded playlist URL>` | The same from the newest HLS segment |
+| `http://127.0.0.1:8077/measure/<group>:<port>` | Video scan, frame rate and bitrate, and each track's audio frame header, of the multicast channel that is playing |
+| `http://127.0.0.1:8077/hlsmeasure?url=<encoded playlist URL>` | The same from the newest HLS segment, without the bitrate |
 | `http://127.0.0.1:8077/udp/<group>:<port>[?track=<n>]` | The multicast stream, optionally with only audio track n |
 | `http://127.0.0.1:8077/hls?track=<n>&url=<encoded playlist URL>` | An HLS channel with only audio track n |
 

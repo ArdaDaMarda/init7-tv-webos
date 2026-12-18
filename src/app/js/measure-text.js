@@ -16,6 +16,11 @@ export function frameText(f) {
     .join(' · ');
 }
 
+// "5.9 Mbit/s": the measured video bitrate; empty without one.
+export function rateText(kbps) {
+  return typeof kbps === 'number' ? `${(kbps / 1000).toFixed(1)} Mbit/s` : '';
+}
+
 // "1920×1080i50", "1280×720p50", "960×1080i50", "1920×1080p" (no frame rate sent): the coded size as the stream
 // sends it, the scan and the rate as broadcast names it (fields per second for interlaced, frames for
 // progressive). Without a signalled scan only the size; empty without a size.
