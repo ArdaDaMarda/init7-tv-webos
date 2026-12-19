@@ -6,7 +6,7 @@
       "title": "TV for Init7",
       "iconUri": "https://raw.githubusercontent.com/ArdaDaMarda/init7-tv-webos/main/assets/largeIcon.png",
       "manifestUrl": "https://github.com/ArdaDaMarda/init7-tv-webos/releases/latest/download/webosbrew.manifest.json",
-      "shortDescription": "Unofficial app for Init7 TV7: all channels incl. multicast, fast switching, programme guide. Works only on an Init7 internet connection. Not affiliated with Init7 or LG."
+      "shortDescription": "<p>Unofficial app for Init7 TV7: all channels incl. multicast, fast switching, programme guide. Works only on an Init7 internet connection. Not affiliated with Init7 or LG.</p>"
     }
   ]
 }
