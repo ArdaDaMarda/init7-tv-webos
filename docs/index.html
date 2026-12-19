@@ -204,7 +204,7 @@
 
       .shots {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
         gap: 18px;
       }
 
@@ -412,6 +412,15 @@
               />
               <figcaption>
                 Broadcaster audio labels on Das Erste over multicast, with in-sync track switching.
+              </figcaption>
+            </figure>
+            <figure>
+              <img
+                src="screenshots/stream-info.png"
+                alt="Stream info on Das Erste over multicast with the measured video bitrate, audio frame and start time"
+              />
+              <figcaption>
+                Stream info: what the channel really sends, with the live video bitrate on multicast.
               </figcaption>
             </figure>
           </div>

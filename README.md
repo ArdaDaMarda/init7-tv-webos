@@ -10,9 +10,12 @@ a programme guide.
 |---|---|
 | ![Channel list](docs/screenshots/channel-list.png) | ![Programme guide](docs/screenshots/guide.png) |
 
-<img src="docs/screenshots/audio-tracks.png" alt="Audio track list on Das Erste, with audio description, clean audio and Dolby Digital" width="296">
+| Audio tracks | Stream info |
+|---|---|
+| <img src="docs/screenshots/audio-tracks.png" alt="Audio track list on Das Erste, with audio description, clean audio and Dolby Digital" width="296"> | <img src="docs/screenshots/stream-info.png" alt="Stream info on Das Erste over multicast: delivery, video with measured bitrate, audio, measured audio frame, last start time, stream and app version" width="364"> |
 
-*The audio track list on Das Erste over multicast, as shown on the TV.*
+*Both on Das Erste over multicast, as shown on the TV: the broadcaster's audio labels, and Stream info with the
+measured video bitrate.*
 
 > **Not affiliated with Init7 or LG.** It works only on an Init7 internet connection, because Init7 grants stream
 > access by your connection's IP address. No streams, channel logos or official Init7 assets are bundled. Channel data
