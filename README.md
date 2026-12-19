@@ -10,7 +10,7 @@ a programme guide.
 |---|---|
 | ![Channel list](docs/screenshots/channel-list.png) | ![Programme guide](docs/screenshots/guide.png) |
 
-<img src="docs/screenshots/audio-tracks.png" alt="Audio track list on Das Erste, with audio description, clean audio and Dolby Digital" width="404">
+<img src="docs/screenshots/audio-tracks.png" alt="Audio track list on Das Erste, with audio description, clean audio and Dolby Digital" width="296">
 
 *The audio track list on Das Erste over multicast, as shown on the TV.*
 
@@ -29,7 +29,8 @@ a programme guide.
 - **Audio tracks** with the broadcaster's labels, switched in A/V sync in ~1 – 2.6 s
 - **HLS or multicast, your choice:** **Prefer multicast** in the ▶ menu plays every channel as broadcast, closer to live
   and with [all audio labels](docs/API.md#hls-pmt), but starts slower and needs IGMP on your network
-- **Stream info** with what the stream really carries, e.g. "1920×1080i50 · H.264" and "AC-3 stereo · 48 kHz"
+- **Stream info** with what the stream really carries, e.g. "1920×1080i50 · H.264 · 9.0 Mbit/s" (live bitrate on
+  multicast) and "AC-3 stereo · 48 kHz"
 - Channel number entry, previous channel, resumes the last channel on start
 - Designed for the **LG AI Magic Remote** (no colour buttons needed); classic remotes work too
 

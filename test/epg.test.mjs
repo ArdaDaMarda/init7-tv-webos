@@ -53,6 +53,15 @@ test('at / nowNext / range', async () => {
   );
 });
 
+test('nowNext without a time uses the injected clock', async () => {
+  const store = createEpgStore(
+    async () => [prog('a', 1, 2), prog('b', 2, 3)],
+    () => T0 + 1.5 * H,
+  );
+  await store.ensure(T0, T0 + 6 * H);
+  assert.deepEqual([store.nowNext(ID).now.id, store.nowNext(ID).next.id], ['a', 'b']);
+});
+
 test('a failed block is retried on the next ensure()', async () => {
   let fail = true;
   const store = createEpgStore(async () => {

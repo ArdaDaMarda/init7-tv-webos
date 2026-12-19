@@ -8,11 +8,35 @@ and versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 
 - Stream info shows the video bitrate on multicast, updated every second ("1280×720p50 · H.264 · 5.9 Mbit/s"). The
-  page now refreshes every 1 s instead of 5 s on both transports.
+  page now refreshes every 1 s on multicast; on HLS it stays at 5 s.
+- A multicast channel that is off air, sending its tables but no picture or sound (seen on Deluxe Rap), now says
+  "Channel not sending picture or sound — trying again" after 6 s instead of "Reconnecting… (attempt n)". Retries stay
+  as they were. The relay's `/stats` reports per channel whether its PMT has arrived (`pmt`) and how long
+  ago its last video or audio packet did (`avAgoMs`).
 
 ### Changed
 
-- Stream info stays open until BACK instead of closing after 15 s, so its measured values can be watched.
+- Stream info stays open for 5 min after the last key instead of 15 s, so its measured values can be watched.
+- Stream info's heading shows the channel number like the ▶ menu: "Stream info · 1 · SRF 1".
+- The ▶ menu and its Audio track list are only as wide as their longest row (440 – 620 px and 440 – 760 px) instead
+  of always 620 px and 760 px. Stream info is 680 px instead of 720 px, fixed because its values change every second.
+- The ▶ menu's Audio row leaves out the track's purpose, so it fits: "Audio: Deutsch (3/3)" instead of "Audio:
+  Deutsch · Audio description (3/…". The Audio track list still names it.
+- Long names in the Audio track list end in "…" and keep the codec visible.
+- Clock, times and channel numbers use fixed-width digits, so they no longer shift sideways when a digit changes.
+
+### Removed
+
+- "Subtitles" in Programme details: the app can't show subtitles, so the note only raised expectations.
+
+### Fixed
+
+- After the lineup reloaded (at start and every 6 h), the playing channel kept its old number, name and logo in the
+  banner and the ▶ menu until the next channel change, e.g. when Init7 added a channel before it.
+- The relay no longer reads a table from a TS packet without payload, and no longer copies a PMT's CRC into the
+  rewritten PMT when a stream's descriptor length runs past the section. Both only happen with broken streams.
+- Spacing between icons, labels and hints on webOS 5 and 6 (2020 and 2021 TVs): it used flexbox `gap`, which their
+  browser engine ignores. Margins now space them, unchanged on newer TVs.
 
 ## [1.5.1] - 2026-12-13
 

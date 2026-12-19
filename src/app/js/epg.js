@@ -29,7 +29,6 @@ export function createEpgStore(load, clock = Date.now) {
       country: it.country || '',
       episode: parseEpisode(it.episode_num),
       age: it.rating_system === 'age' ? Number(it.rating) || 0 : 0,
-      subtitles: it.subtitles === true,
       credits: it.credits && it.credits.length ? it.credits : null,
     };
   }
@@ -37,7 +36,8 @@ export function createEpgStore(load, clock = Date.now) {
   function remove(p) {
     byId.delete(p.id);
     const arr = byChannel.get(p.chId);
-    if (arr) arr.splice(arr.indexOf(p), 1);
+    const i = arr ? arr.indexOf(p) : -1;
+    if (i >= 0) arr.splice(i, 1);
   }
 
   // Stores the result of load(from, to). Programmes the store has for that range which the API no
@@ -144,7 +144,7 @@ export function createEpgStore(load, clock = Date.now) {
     onChange: (fn) => listeners.add(fn),
     at,
     range,
-    nowNext(id, t = Date.now()) {
+    nowNext(id, t = clock()) {
       const arr = list(id);
       const i = arr.findIndex((p) => p.stop > t);
       if (i < 0) return {};

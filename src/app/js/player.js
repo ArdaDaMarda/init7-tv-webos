@@ -81,6 +81,11 @@ function checkNoPackets(s) {
       if ((feed && feed.packets === 0) || (!feed && /^addMembership:/.test((st && st.lastError) || ''))) {
         s.noMulticast = true;
         onState('no-multicast', retryContext(s));
+      } else if (feed && feed.pmt && (feed.avAgoMs === null || feed.avAgoMs >= NO_PACKET_MS)) {
+        // Packets arrive and the channel's tracks are known, but none of them carries picture or sound: the
+        // channel itself is off air (seen on Deluxe Rap), not the network.
+        s.noAv = true;
+        onState('no-av', retryContext(s));
       }
     })
     .catch(() => {});
@@ -157,6 +162,7 @@ function play(ch, kind) {
   } else {
     session.failures = 0;
     session.noMulticast = false;
+    session.noAv = false;
   }
   logStart(kind || (tune ? 'tune' : 'reload'));
   onState('loading');
@@ -183,7 +189,13 @@ function scheduleRetry(reason) {
   console.warn('[init7tv] playback ' + reason + ', retry in ' + step.delay + ' ms');
   // Empty the player for the whole delay (at least 1 s), not just between two loads (see DECISIONS.md).
   attach(null);
-  onState('retry', { retries: session.failures, reason, noMulticast: session.noMulticast, ...retryContext(session) });
+  onState('retry', {
+    retries: session.failures,
+    reason,
+    noMulticast: session.noMulticast,
+    noAv: session.noAv,
+    ...retryContext(session),
+  });
   retryTimer = setTimeout(() => {
     logStart('retry');
     load();
@@ -289,6 +301,7 @@ video.addEventListener('playing', () => {
   if (!session) return;
   const s = session;
   s.noMulticast = false;
+  s.noAv = false;
   if (s.starting && s.starting.playingMs === null) {
     s.starting.playingMs = Date.now() - s.starting.t0;
     attempt.runBase = video.currentTime;
@@ -422,6 +435,12 @@ setInterval(() => {
 export const player = {
   play,
   current: () => (session ? session.ch : null),
+  // The lineup was reloaded: numbers follow the position in the lineup, and names and logos can change too. The
+  // playing channel takes its fresh entry when that plays the same streams (start() tunes a changed one anew).
+  refreshChannel(ch) {
+    const cur = session && session.ch;
+    if (cur && ch && ch !== cur && ch.id === cur.id && ch.hls === cur.hls && ch.stream === cur.stream) session.ch = ch;
+  },
   stop() {
     session = null;
     attach(null);

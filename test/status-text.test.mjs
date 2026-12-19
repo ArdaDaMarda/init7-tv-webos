@@ -17,6 +17,16 @@ test('retryText stays quiet on the 1st retry and then says what keeps failing', 
   assert.equal(retryText({ transport: 'multicast', otherTransport: true, retries: 2 }), 'Reconnecting… (attempt 2)');
 });
 
+test('retryText says when a channel sends no picture or sound, from the first check and without a count', () => {
+  const noAv = 'Channel not sending picture or sound — trying again';
+  assert.equal(retryText({ noAv: true, transport: 'multicast', otherTransport: false, retries: 0 }), noAv);
+  assert.equal(retryText({ noAv: true, transport: 'multicast', otherTransport: true, retries: 5 }), noAv);
+  assert.equal(
+    retryText({ noAv: true, reason: 'relay unavailable', retries: 2, transport: 'multicast' }),
+    'TV relay service not running — restart the app',
+  );
+});
+
 test('retryText names missing multicast and a missing relay at once', () => {
   const igmp = 'No multicast stream received — check router IGMP settings';
   assert.equal(retryText({ noMulticast: true, transport: 'multicast', otherTransport: false, retries: 0 }), igmp);

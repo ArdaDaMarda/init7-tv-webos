@@ -29,7 +29,6 @@ export function metaParts(p) {
   if (ep) parts.push(ep);
   if (p.country) parts.push(p.country);
   if (p.age > 0) parts.push(p.age + '+');
-  if (p.subtitles) parts.push('Subtitles');
   return parts;
 }
 

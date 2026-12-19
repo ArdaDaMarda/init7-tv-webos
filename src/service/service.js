@@ -6,7 +6,16 @@ const http = require('http');
 const https = require('https');
 const { URL } = require('url');
 const core = require('./relay-core');
-const { backlog, payload, parseUdpPath, createPmtScanner, parsePmt, createAudioFilter, createStreamBuffer } = core;
+const {
+  backlog,
+  carriesPids,
+  payload,
+  parseUdpPath,
+  createPmtScanner,
+  parsePmt,
+  createAudioFilter,
+  createStreamBuffer,
+} = core;
 const { name: SERVICE_ID } = require('./package.json'); // written by the build: <app id>.relay
 
 const PORT = 8077;
@@ -135,6 +144,8 @@ function openFeed(group, port) {
     buffer: createStreamBuffer(BUFFER_MS, BUFFER_BYTES),
     pmt: null,
     pmtScanner: createPmtScanner(),
+    avPids: null, // video and audio PIDs from the PMT, once it has arrived
+    lastAv: 0, // when a video or audio packet last arrived (0 = none yet), for /stats
     pmtWaiters: [],
     clients: new Set(),
     idle: null,
@@ -153,6 +164,7 @@ function openFeed(group, port) {
     const data = payload(buf);
     const now = Date.now();
     feed.buffer.push(data, now);
+    if (feed.avPids && carriesPids(data, feed.avPids)) feed.lastAv = now;
     if (feed.meter) {
       if (now > feed.meterUntil) feed.meter = null;
       else feed.meter.scan(data, now);
@@ -168,6 +180,7 @@ function openFeed(group, port) {
       if (pmt) {
         feed.pmt = pmt;
         feed.pmtScanner = null;
+        feed.avPids = new Set(pmt.audio.map((a) => a.pid).concat(pmt.video ? [pmt.video.pid] : []));
         // One at a time: the waiters still queued keep the feed joined while an earlier one (e.g. /info,
         // which adds no client) re-checks the feed's lifetime. No new waiters arrive once feed.pmt is set.
         while (feed.pmtWaiters.length) feed.pmtWaiters.shift()(pmt);
@@ -424,18 +437,23 @@ function serveUdp(target, track, res, rec) {
 function handle(req, res) {
   stats.requests++;
   if (req.url === '/stats') {
+    const now = Date.now();
     const open = Array.from(feeds.values()).map((f) => ({
       channel: f.key,
       clients: f.clients.size,
       idle: !!f.idle,
       packets: f.packets,
+      // Whether the PMT has arrived, and how long ago its last video or audio packet did (null: none yet). A channel
+      // that sends only tables and filler has pmt: true and avAgoMs: null.
+      pmt: !!f.pmt,
+      avAgoMs: f.lastAv ? now - f.lastAv : null,
       bufferedMs: f.buffer.ms(),
       bufferedBytes: f.buffer.bytes(),
       rcvbuf: f.rcvbuf,
       rejoins: f.rejoins,
     }));
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' });
-    res.end(JSON.stringify(Object.assign({ now: Date.now(), feeds: open, bytesAtMs: BYTES_AT, connections }, stats)));
+    res.end(JSON.stringify(Object.assign({ now, feeds: open, bytesAtMs: BYTES_AT, connections }, stats)));
     return;
   }
   // Polled while Stream info is open: kept out of the connection log, like /stats.

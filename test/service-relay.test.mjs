@@ -232,6 +232,29 @@ async function feedStats(channel) {
   return st.feeds.find((f) => f.channel === channel);
 }
 
+test('/stats tells a channel that sends only tables from one with picture or sound', async () => {
+  const playing = http.get({ host: '127.0.0.1', port, path: '/udp/233.50.230.71:5000' }, (res) => res.resume());
+  playing.on('error', () => {});
+  await until(async () => ((await feedStats('233.50.230.71:5000')) || {}).clients === 1, 'playing channel');
+  const sock = sockets[sockets.length - 1];
+  let feed = await feedStats('233.50.230.71:5000');
+  assert.equal(feed.pmt, false);
+  assert.equal(feed.avAgoMs, null);
+
+  // Off air: tables and filler only, so the PMT is known but nothing carries picture or sound.
+  for (let i = 0; i < 5; i++) sock.emit('message', Buffer.concat([pat, pmt, dataPacket(0x1fff, 0xff)]));
+  feed = await feedStats('233.50.230.71:5000');
+  assert.equal(feed.pmt, true);
+  assert.equal(feed.packets, 5);
+  assert.equal(feed.avAgoMs, null);
+
+  // A video packet (PID 272 in the PMT) arrives.
+  sock.emit('message', dataPacket(272, 1));
+  feed = await feedStats('233.50.230.71:5000');
+  assert.ok(feed.avAgoMs >= 0 && feed.avAgoMs < 1000, 'video seen just now: ' + feed.avAgoMs);
+  playing.destroy();
+});
+
 test('/info scans incrementally and answers on the datagram where the PMT arrives', async () => {
   const beforeCount = sockets.length;
   const resPromise = new Promise((resolve, reject) => {

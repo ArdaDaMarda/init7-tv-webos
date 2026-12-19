@@ -185,6 +185,38 @@ test('audio selection stays on the current channel across reload/resume and rese
   assert.equal(player.audioInfo().index, 1);
 });
 
+test('a reloaded lineup updates the playing channel without reloading it, unless its streams changed', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  infoResponse = () => ({ audio: null });
+  const ch = { num: 3, id: '233.50.230.13:5000', name: 'Old', hls: 'https://api.tv.init7.net/ch13/index.m3u8' };
+  const filtered = 'http://127.0.0.1:8077/hls?track=1&url=' + encodeURIComponent(ch.hls);
+  player.play(ch);
+  video.audioTracks = [{ language: 'de' }, { language: 'fr' }];
+  fire('playing');
+  await settle();
+  player.selectAudio(1);
+  await settle();
+  fire('playing');
+  const loads = video.loads;
+
+  // Same streams: number and name follow the lineup, the stream plays on.
+  const fresh = { ...ch, num: 4, name: 'New' };
+  player.refreshChannel(fresh);
+  assert.equal(player.current(), fresh);
+  assert.equal(video.loads, loads);
+  // Choosing it from the list is the same channel: the chosen track stays.
+  player.play(fresh);
+  await settle();
+  assert.equal(src(), filtered);
+
+  // A changed stream or another channel is not taken over (start() tunes a changed stream anew).
+  player.refreshChannel({ ...fresh, hls: 'https://api.tv.init7.net/other/index.m3u8' });
+  player.refreshChannel({ ...fresh, stream: '233.50.230.1:5000' });
+  player.refreshChannel({ ...fresh, id: '233.50.230.14:5000' });
+  player.refreshChannel(null);
+  assert.equal(player.current(), fresh);
+});
+
 test('a desktop browser (no relay) switches audio in the player instead of reloading', async () => {
   const { player } = await import('../src/app/js/player.js');
   const bridge = globalThis.PalmServiceBridge;
@@ -446,6 +478,7 @@ test('a stream that freezes after its first frame backs off; 10 s of playback re
       retries: 3,
       reason: 'stalled',
       noMulticast: false,
+      noAv: false,
       transport: 'hls',
       otherTransport: true,
     });
@@ -560,6 +593,52 @@ test('Prefer multicast plays HLS channels over multicast, is stored, and reloads
     assert.equal(src(), ch2.hls);
   } finally {
     settings.set('preferMulticast', false);
+  }
+});
+
+test('multicast with tables but no picture or sound for 6 s reports no-av and keeps it across retries', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { player } = await import('../src/app/js/player.js');
+  const states = [];
+  player.onState = (s, detail) => states.push({ s, detail });
+  let feed = { channel: '233.50.230.18:5000', packets: 40, pmt: true, avAgoMs: null };
+  infoResponse = (url) => (url.endsWith('/stats') ? { feeds: [feed], lastError: null } : { audio: null });
+
+  const offAir = { id: '233.50.230.18:5000', hls: null };
+  player.play(offAir);
+  await settle();
+  t.mock.timers.tick(6000);
+  await settle();
+  await settle();
+  assert.equal(states[states.length - 1].s, 'no-av');
+
+  // Retries keep the message: the channel, not the network, is the cause.
+  fire('error');
+  assert.equal(states[states.length - 1].s, 'retry');
+  assert.equal(states[states.length - 1].detail.noAv, true);
+  assert.equal(states[states.length - 1].detail.noMulticast, false);
+
+  // Once playback starts, noAv clears.
+  t.mock.timers.tick(1000);
+  await settle();
+  fire('playing');
+  fire('error');
+  assert.equal(states[states.length - 1].detail.noAv, false);
+
+  // Picture or sound arrived lately, the PMT is still unknown, or an older relay without these fields: no message.
+  for (const f of [
+    { packets: 40, pmt: true, avAgoMs: 200 },
+    { packets: 40, pmt: false, avAgoMs: null },
+    { packets: 40 },
+  ]) {
+    feed = { channel: '233.50.230.18:5000', ...f };
+    t.mock.timers.tick(15000);
+    await settle();
+    const n = states.length;
+    t.mock.timers.tick(6000);
+    await settle();
+    await settle();
+    assert.ok(!states.slice(n).some((x) => x.s === 'no-av'), 'no no-av for ' + JSON.stringify(f));
   }
 });
 

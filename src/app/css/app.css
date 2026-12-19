@@ -108,11 +108,15 @@ body.guide-open #video {
   background: var(--accent);
 }
 
+/* Spacing between flex items is margin-right on all but the last, not `gap`: flex gap needs Chrome 84, webOS 5
+   and 6 run Chrome 68 and 79. Not margin-left, which would override the margin-left: auto of .b-clock and .m-codec. */
 .hints {
   display: flex;
-  gap: 32px;
   font-size: 22px;
   color: var(--dim);
+}
+.hints > :not(:last-child) {
+  margin-right: 32px;
 }
 .key {
   display: inline-block;
@@ -140,7 +144,9 @@ body.guide-open #video {
 .b-head {
   display: flex;
   align-items: center;
-  gap: 24px;
+}
+.b-head > :not(:last-child) {
+  margin-right: 24px;
 }
 #banner .logo {
   width: 128px;
@@ -195,7 +201,7 @@ body.guide-open #video {
 }
 .b-badge.favmode {
   margin-left: auto;
-  margin-right: 4px;
+  margin-right: 28px; /* 4 px + the 24 px between .b-head items */
   background: rgba(245, 197, 66, 0.18);
   color: var(--fav);
 }
@@ -300,12 +306,16 @@ body.guide-open #video {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   margin-bottom: 24px;
+}
+.cl-head > :not(:last-child) {
+  margin-right: 12px;
 }
 .cl-tabs {
   display: flex;
-  gap: 10px;
+}
+.cl-tabs > :not(:last-child) {
+  margin-right: 10px;
 }
 .cl-tab {
   padding: 8px 17px;
@@ -345,9 +355,11 @@ body.guide-open #video {
   height: 92px;
   display: flex;
   align-items: center;
-  gap: 20px;
   padding: 0 20px;
   border-radius: 14px;
+}
+.cl-row > :not(:last-child) {
+  margin-right: 20px;
 }
 .cl-row.focus {
   background: var(--accent);
@@ -408,8 +420,10 @@ body.guide-open #video {
 }
 #chlist .hints {
   padding-top: 20px;
-  gap: 14px;
   white-space: nowrap;
+}
+#chlist .hints > :not(:last-child) {
+  margin-right: 14px;
 }
 #chlist .hints .key {
   margin-right: 7px;
@@ -460,7 +474,10 @@ body.guide-open #video {
 .g-tabs,
 .g-actions {
   display: flex;
-  gap: 12px;
+}
+.g-tabs > :not(:last-child),
+.g-actions > :not(:last-child) {
+  margin-right: 12px;
 }
 .g-pill {
   padding: 7px 20px;
@@ -599,10 +616,12 @@ body.guide-open #video {
   margin-right: 8px;
   display: flex;
   align-items: center;
-  gap: 12px;
   padding: 0 12px;
   border-radius: 10px;
   background: var(--chip);
+}
+.g-chan > :not(:last-child) {
+  margin-right: 12px;
 }
 .g-row.active .g-chan {
   background: rgba(255, 255, 255, 0.16);
@@ -695,7 +714,10 @@ body.guide-open #video {
   position: absolute;
   right: 64px;
   bottom: 48px;
-  width: 620px;
+  /* As wide as its longest row, within these limits: long rows (a long previous channel) still end in "…". */
+  width: auto;
+  min-width: 440px;
+  max-width: 620px;
   padding: 28px 28px 22px;
   background: var(--panel);
   border-radius: 20px;
@@ -733,23 +755,30 @@ body.guide-open #video {
   color: rgba(255, 255, 255, 0.8);
 }
 #menu.audio {
-  width: 760px;
+  max-width: 760px;
 }
 #menu.audio .m-item {
   display: flex;
   align-items: baseline;
-  gap: 14px;
 }
+#menu.audio .m-item > :not(:last-child) {
+  margin-right: 14px;
+}
+/* Fixed, as its values change every second. 680 px fits the longest rows seen: "Deutsch · Audio description · Dolby
+   Digital" (SRF 1), "MP2 joint stereo · 48 kHz · 384 kbit/s" and a Full HD Video row with a 2-digit bitrate. */
 #menu.info {
-  width: 720px;
+  width: 680px;
+  max-width: none;
 }
 .m-info-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 24px;
   padding: 12px 16px;
   font-size: 27px;
+}
+.m-info-row > :not(:last-child) {
+  margin-right: 24px;
 }
 .m-info-row + .m-info-row {
   border-top: 1px solid var(--line);
@@ -789,6 +818,7 @@ body.guide-open #video {
 }
 .m-codec {
   margin-left: auto;
+  padding-left: 16px; /* with the item spacing: room before the codec when the list is only as wide as its rows */
   color: var(--dim);
   font-size: 24px;
   flex: none;

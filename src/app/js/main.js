@@ -60,7 +60,12 @@ const status = {
 
 player.onState = (s, detail) => {
   clearTimeout(spinnerTimer);
-  const text = s === 'no-multicast' ? retryText({ ...detail, noMulticast: true }) : s === 'retry' && retryText(detail);
+  const text =
+    s === 'no-multicast'
+      ? retryText({ ...detail, noMulticast: true })
+      : s === 'no-av'
+        ? retryText({ ...detail, noAv: true })
+        : s === 'retry' && retryText(detail);
   if (s === 'playing') {
     spinnerEl.classList.add('hidden');
     banner.refresh();
@@ -68,7 +73,7 @@ player.onState = (s, detail) => {
     // The hint stays until the clock moves: webOS fires `playing` at the first frame, also on a stream that
     // freezes right after (the HLS PTS bug), where the hint matters most.
     reconnectEl.classList.add('hidden');
-  } else if (s === 'no-multicast' || (s === 'retry' && detail.noMulticast)) {
+  } else if (s === 'no-multicast' || s === 'no-av' || (s === 'retry' && (detail.noMulticast || detail.noAv))) {
     spinnerEl.classList.remove('hidden');
     reconnectEl.textContent = text;
     reconnectEl.classList.remove('hidden');
@@ -383,6 +388,8 @@ async function loadChannels() {
   if (!list.length) throw new Error('empty channel list');
   channels.set(list);
   settings.set('lineup', list);
+  const cur = player.current();
+  if (cur) player.refreshChannel(channels.byId(cur.id));
 }
 
 // Fetch the current 6-hour block first so the banner and channel list populate right away,

@@ -7,6 +7,15 @@ function payload(buf) {
   return buf;
 }
 
+// Whether `ts` (whole 188-byte packets) has a packet on one of `pids` (a Set). The relay uses it to tell a channel that
+// sends only tables and filler from one that sends picture or sound.
+function carriesPids(ts, pids) {
+  for (let i = 0; i + 188 <= ts.length; i += 188) {
+    if (ts[i] === 0x47 && pids.has(((ts[i + 1] & 0x1f) << 8) | ts[i + 2])) return true;
+  }
+  return false;
+}
+
 // "/udp/233.50.230.26:5000" -> { group: '233.50.230.26', port: 5000 }, otherwise null.
 // The same address format is used by "/info/<group>:<port>".
 function parseUdpPath(url, prefix = 'udp') {
@@ -114,6 +123,7 @@ const SUPPLEMENTARY_EDITORIAL = { 1: 'description', 2: 'clear', 3: 'spoken-subti
 
 // Payload of the TS packet at offset i (after header and adaptation field), or null.
 function packetPayload(ts, i) {
+  if (!(ts[i + 3] & 0x10)) return null; // adaptation field only
   let p = i + 4;
   if (ts[i + 3] & 0x20) p += 1 + ts[p];
   return p < i + 188 ? ts.subarray(p, i + 188) : null;
@@ -704,7 +714,7 @@ function rewritePmt(pmt, keepPid) {
   const start = 12 + (((pmt[10] & 0x0f) << 8) | pmt[11]);
   const parts = [pmt.subarray(0, start)];
   for (let q = start; q + 5 <= end;) {
-    const esEnd = q + 5 + (((pmt[q + 3] & 0x0f) << 8) | pmt[q + 4]);
+    const esEnd = Math.min(end, q + 5 + (((pmt[q + 3] & 0x0f) << 8) | pmt[q + 4]));
     if (!drop.has(((pmt[q + 1] & 0x1f) << 8) | pmt[q + 2])) parts.push(pmt.subarray(q, esEnd));
     q = esEnd;
   }
@@ -880,6 +890,7 @@ function createStreamBuffer(maxMs, maxBytes) {
 
 module.exports = {
   backlog,
+  carriesPids,
   payload,
   parseUdpPath,
   allowedHlsUrl,

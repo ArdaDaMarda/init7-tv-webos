@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 // The relay runs as a CommonJS webOS service.
 const require = createRequire(import.meta.url);
-const { createPacketAligner, payload, parseUdpPath } = require('../src/service/relay-core.js');
+const { carriesPids, createPacketAligner, payload, parseUdpPath } = require('../src/service/relay-core.js');
 
 test('parseUdpPath accepts /udp/<ipv4>:<port>', () => {
   assert.deepEqual(parseUdpPath('/udp/233.50.230.26:5000'), { group: '233.50.230.26', port: 5000 });
@@ -49,6 +49,22 @@ test('payload passes raw MPEG-TS through and strips RTP headers', () => {
   const rtpCsrc = Buffer.concat([Buffer.alloc(16, 0), ts]);
   rtpCsrc[0] = 0x81; // one CSRC entry (+4 bytes)
   assert.deepEqual(payload(rtpCsrc), ts);
+});
+
+test('carriesPids finds a packet on one of the given PIDs and skips everything else', () => {
+  const pkt = (pid) => {
+    const p = Buffer.alloc(188, 0xff);
+    Buffer.from([0x47, pid >> 8, pid & 0xff, 0x10]).copy(p);
+    return p;
+  };
+  const av = new Set([1279, 1280]);
+  // Deluxe Rap off air: PAT, PMT, SDT and null packets only.
+  assert.equal(carriesPids(Buffer.concat([pkt(0), pkt(100), pkt(17), pkt(0x1fff)]), av), false);
+  assert.equal(carriesPids(Buffer.concat([pkt(0), pkt(0x1fff), pkt(1280)]), av), true);
+  assert.equal(carriesPids(Buffer.alloc(0), av), false);
+  const lost = pkt(1279);
+  lost[0] = 0; // not a TS packet
+  assert.equal(carriesPids(lost, av), false);
 });
 
 test('backlog reads the unread bytes of a response', () => {

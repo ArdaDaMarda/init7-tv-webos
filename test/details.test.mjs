@@ -37,7 +37,7 @@ test('metaParts lists only the facts that exist', () => {
       age: 12,
       subtitles: true,
     }),
-    ['90 min', 'Series, Crime', 'S2 E3', 'Deutschland', '12+', 'Subtitles'],
+    ['90 min', 'Series, Crime', 'S2 E3', 'Deutschland', '12+'],
   );
 });
 

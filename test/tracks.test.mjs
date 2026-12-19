@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { cachedPmtInfo, fetchPmtInfo, labelText, matchesPlayer, trackLabel } from '../src/app/js/tracks.js';
 
 const require = createRequire(import.meta.url);
-const { createPmtScanner, parsePmt, crc32, createAudioFilter } = require('../src/service/relay-core.js');
+const { createPmtScanner, parsePmt, crc32, createAudioFilter, rewritePmt } = require('../src/service/relay-core.js');
 
 // --- tiny MPEG-TS builder ------------------------------------------------------------------
 
@@ -230,6 +230,34 @@ test('audio filter splits a rewritten PMT larger than 183 bytes across multiple 
 test('parsePmt returns null until PAT and PMT are seen', () => {
   assert.equal(parsePmt(packet(0, pat)), null);
   assert.equal(parsePmt(Buffer.alloc(0)), null);
+});
+
+test('a packet with an adaptation field only carries no table, even if bytes after it look like one', () => {
+  const afOnly = Buffer.alloc(188, 0xff);
+  afOnly[0] = 0x47;
+  afOnly[1] = 0x40; // payload_unit_start, PID 0
+  afOnly[2] = 0;
+  afOnly[3] = 0x20; // adaptation field, no payload
+  afOnly[4] = 0; // adaptation_field_length 0 (not as the standard asks: it should fill the packet)
+  afOnly[5] = 0; // what would be the pointer_field
+  pat.copy(afOnly, 6);
+  const pmtPacket = packet(0x100, pmt([es(0x03, 273, [iso639('deu')])]));
+  assert.equal(parsePmt(Buffer.concat([afOnly, pmtPacket])), null);
+  assert.deepEqual(
+    parsePmt(Buffer.concat([afOnly, packet(0, pat), pmtPacket])).audio.map((s) => s.pid),
+    [273],
+  );
+});
+
+test('rewritePmt ends a stream whose ES_info_length runs past the section at the CRC', () => {
+  // The last stream says 64 bytes of descriptors but has 6: the CRC must not be copied into the stream loop.
+  const tooLong = Buffer.concat([Buffer.from([0x03, 0xe1, 0x12, 0xf0, 64]), iso639('fra')]);
+  const sec = pmt([es(0x1b, 272, []), es(0x03, 273, [iso639('deu')]), tooLong]);
+  const { section: out, drop } = rewritePmt(sec, 274);
+  assert.deepEqual([...drop], [273]);
+  const removed = es(0x03, 273, [iso639('deu')]).length;
+  assert.equal(out.length, sec.length - removed);
+  assert.equal(crc32(out), 0);
 });
 
 test('createPmtScanner finds a multi-packet PMT incrementally across datagrams', () => {

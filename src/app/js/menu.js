@@ -39,10 +39,12 @@ let timer = 0;
 
 // Stream info's measured values, read by the relay from the stream: the video's size, scan and frame rate
 // ("1920×1080i50") and, on multicast, its bitrate in the Video row, the playing track's audio frame header in the
-// "Measured" row. Measured on opening the page and every MEASURE_MS while it stays open: a live bitrate on
-// multicast; on HLS a new segment's headers (a playlist request to Init7 each time, a segment only when new).
+// "Measured" row. Measured on opening the page and then every MEASURE_MS on multicast (a live bitrate), every
+// HLS_MEASURE_MS on HLS: each HLS answer costs a playlist request to Init7 and carries no bitrate.
 const MEASURE_MS = 1000;
-const HIDE_MS = 15000; // the menu closes after this long without a key; Stream info stays until BACK
+const HLS_MEASURE_MS = 5000;
+const HIDE_MS = 15000; // the menu closes after this long without a key
+const INFO_HIDE_MS = 5 * 60000; // Stream info, to be watched: long, but not a panel left on screen for hours
 let measured = null; // { video, rate, audio } texts of the last answer, null while the first one is pending
 let measureTimer = 0;
 let measureRun = 0; // answers of an earlier run (page closed or reopened) are ignored
@@ -67,7 +69,8 @@ function startMeasure() {
     if (run !== measureRun) return;
     measured = texts;
     if (mode === 'info' && visible()) render();
-    measureTimer = setTimeout(step, MEASURE_MS);
+    const info = player.streamInfo();
+    measureTimer = setTimeout(step, info && info.via === 'relay' ? MEASURE_MS : HLS_MEASURE_MS);
   };
   step();
 }
@@ -85,7 +88,7 @@ function mainItems() {
   const prev = actions.previousChannel();
   const list = [
     {
-      html: `Audio: ${a ? esc(labelText(a.label)) : '–'}${a && a.total > 1 ? ` <span class="m-sub">(${a.index}/${a.total})</span>` : ''} <span class="m-more">›</span>`,
+      html: `Audio: ${a ? esc(a.label.name) : '–'}${a && a.total > 1 ? ` <span class="m-sub">(${a.index}/${a.total})</span>` : ''} <span class="m-more">›</span>`,
       act() {
         if (!a || a.total < 2) {
           actions.toast('No other audio tracks');
@@ -204,7 +207,7 @@ function render() {
   const ch = player.current();
   const heads = {
     audio: 'Audio track',
-    info: ch ? `Stream info · ${esc(ch.name)}` : 'Stream info',
+    info: ch ? `Stream info · ${ch.num} · ${esc(ch.name)}` : 'Stream info',
     main: ch ? `${ch.num} · ${esc(ch.name)}` : 'Options',
   };
   root.classList.toggle('audio', mode === 'audio');
@@ -247,10 +250,10 @@ function hide() {
   root.classList.add('hidden');
 }
 
-// Stream info updates itself and needs a few seconds for the bitrate, so it doesn't close by itself.
+// Stream info updates itself and is there to be watched, so it closes only after INFO_HIDE_MS without a key.
 function armTimer() {
   clearTimeout(timer);
-  if (mode !== 'info') timer = setTimeout(hide, HIDE_MS);
+  timer = setTimeout(hide, mode === 'info' ? INFO_HIDE_MS : HIDE_MS);
 }
 
 function activate(i) {

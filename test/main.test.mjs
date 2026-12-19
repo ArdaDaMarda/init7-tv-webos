@@ -409,6 +409,11 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   doc.emit('keydown', { keyCode: 38, key: 'ArrowUp' });
   doc.emit('keydown', { keyCode: 13, key: 'Enter' });
   assert.equal(getEl('menu').classList.contains('info'), true);
+  assert.match(
+    getEl('menu').innerHTML,
+    new RegExp(`Stream info · ${fifty[1].num} · `),
+    'heading with the channel number',
+  );
   assert.doesNotMatch(getEl('menu').innerHTML, /Measured/); // needs the relay: not on desktop
   assert.doesNotMatch(getEl('menu').innerHTML, /Retries/); // no row while nothing was retried
   doc.emit('keydown', { keyCode: 461, key: 'Back' }); // back to main menu (keeps focus on Stream info)
@@ -417,9 +422,15 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   doc.emit('keydown', { keyCode: 13, key: 'Enter' }); // pressing OK re-enters Stream info
   assert.equal(getEl('menu').classList.contains('info'), true);
   assert.match(getEl('menu').innerHTML, /Retries[\s\S]*1 · last: playback error, 0 s ago/);
-  t.mock.timers.tick(60000); // Stream info stays until BACK
+  t.mock.timers.tick(60000); // Stream info stays open well past the main menu's 15 s
   assert.equal(getEl('menu').classList.contains('hidden'), false);
-  doc.emit('keydown', { keyCode: 461, key: 'Back' }); // the main menu closes 15 s after the last key
+  t.mock.timers.tick(239000); // ... until 5 min after the last key
+  assert.equal(getEl('menu').classList.contains('hidden'), false);
+  t.mock.timers.tick(1000);
+  assert.equal(getEl('menu').classList.contains('hidden'), true, 'Stream info closes after 5 min');
+  doc.emit('keydown', { keyCode: 39, key: 'ArrowRight' }); // reopen the menu: it opens on the main page
+  assert.equal(getEl('menu').classList.contains('info'), false);
+  doc.emit('keydown', { keyCode: 38, key: 'ArrowUp' }); // the main menu closes 15 s after the last key
   t.mock.timers.tick(14000);
   assert.equal(getEl('menu').classList.contains('hidden'), false);
   t.mock.timers.tick(1000);

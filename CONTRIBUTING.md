@@ -68,7 +68,7 @@ relay can be queried with `fetch()` from the app's console (`<group>:<port>` is 
 
 | Relay URL (on the TV) | Returns |
 |---|---|
-| `http://127.0.0.1:8077/stats` | Counters, joined channels (with the UDP receive buffer `rcvbuf`), the last 30 requests |
+| `http://127.0.0.1:8077/stats` | Counters, joined channels (with the UDP receive buffer `rcvbuf`, `rejoins`, whether the PMT has arrived (`pmt`) and the age of the last video or audio packet (`avAgoMs`): `pmt: true` with `avAgoMs: null` is a channel that is off air), the last 30 requests |
 | `http://127.0.0.1:8077/info/<group>:<port>` | The channel's video codec and audio tracks from the multicast PMT |
 | `http://127.0.0.1:8077/hlsinfo?url=<encoded playlist URL>` | The same from the newest HLS segment (as used in HLS mode; see [what HLS drops](docs/API.md#hls-pmt)) |
 | `http://127.0.0.1:8077/measure/<group>:<port>` | Video scan, frame rate and bitrate, and each track's audio frame header, of the multicast channel that is playing |
@@ -104,7 +104,13 @@ all come from LG's `@webos-tools/cli`, which pins its tree with a shrinkwrap, so
 
 ## Releasing
 
-Bump `version` in `package.json` and `package-lock.json` (e.g. `npm version <ver> --no-git-tag-version`), add a `CHANGELOG.md` entry, commit, then `git tag v1.2.3 && git push --tags`.
-The release workflow attaches the `.ipk` and `webosbrew.manifest.json` (version, URL and SHA-256 of the `.ipk`, written
-by `scripts/manifest.mjs`) to a GitHub Release. The Homebrew Channel repository `docs/apps.json`, served by GitHub Pages,
-points to the manifest of the latest release, so it needs no change per release.
+1. `npm version <version> --no-git-tag-version` (sets `package.json` and `package-lock.json`).
+2. In `CHANGELOG.md`, add `## [<version>] - <YYYY-MM-DD>` under `## [Unreleased]`.
+3. `npm run check`, commit as `Release <version>`, then `git tag v<version>` and push the commit and the tag
+   (`git push origin main v<version>`).
+
+The workflow fails if the tag doesn't match the version in `package.json`. Tags are protected, so a broken release needs
+a new version. The release workflow attaches the `.ipk` and `webosbrew.manifest.json` (version, URL and SHA-256 of the
+`.ipk`, written by `scripts/manifest.mjs`) to a GitHub Release. The Homebrew Channel repository `docs/apps.json`, served
+by GitHub Pages, points to the manifest of the latest release, so it needs no change per release.
+

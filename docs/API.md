@@ -37,7 +37,7 @@ How often the optional fields were filled, in a sample of 500 current programmes
 | `sub_title` | 72% | Episode title |
 | `episode_num` + `episode_num_system` | 45% | Always `xmltv_ns`: zero-based `season.episode/total.part`, e.g. `"6.0."`, `"3.4/5."`, `"7.."`. Some entries carry a year as the season (`"2025.."`) |
 | `rating` + `rating_system` | 26% | System is always `"age"`; rating `"0"`, `"7"`, `"12"`, `"16"` … |
-| `subtitles` | 25% true | Boolean: the programme is broadcast with subtitles |
+| `subtitles` | 25% true | Boolean: the programme is broadcast with subtitles. Not used: the app can't show subtitles yet |
 | `credits` | 19% | `[{ position, name }]` with `actor`, `director`, `host`, `guest`, `writer`, `producer`, `editor` |
 | `date`, `icons`, `star_rating`, `premiere` | 0% | Present but never filled |
 

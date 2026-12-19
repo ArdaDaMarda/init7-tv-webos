@@ -75,14 +75,12 @@ measurement.
   from a PES marked as a keyframe (`random_access_indicator`). 233.50.230.5 marks them only every ~2.7 s.
 - **Video bitrate, multicast only:** the feed counts the video's TS packets (188 bytes each, as `tools/ts-info.py`
   does) while it measures; `/measure` divides them by the time since the previous request and shows nothing for a
-  window under 0.8 s. Stream info asks every 1 s on both transports and stays open until BACK (other
-  menu pages close after 15 s), so the rate can be watched. 1 s is steady enough: over 30 s, fixed-rate channels
-  stayed within 0.05 Mbit/s (SRF 1 FHD 25.6, Das Erste 9.0) and the others moved smoothly with the picture (SRF 1
-  3.1 – 7.8, ZDFneo 10.1 – 13.0). HLS would need the count from the segments the relay streams, wired to
-  `/hlsmeasure`: not worth it. On HLS the 1 s costs one playlist request to Init7 per second while the page is open
-  (a few hundred bytes; segments are still read once each), accepted so both transports behave the same. The PMT's `maximum_bitrate` descriptor (`0x0E`) is not used:
-  in a scan of all 248 multicast channels (2026-12) 163 had none, ~33 a ceiling 2 – 30× the real rate (SRF, RTS and
-  RSI say 15 Mbit/s for 3 – 8, ITV 48 for ~6) and RTL (Schweiz) 1.11 for ~5; it matched only where the rate is fixed.
+  window under 0.8 s. Stream info asks every 1 s on multicast and every 5 s on HLS (each answer costs a playlist request
+  to Init7 and has no bitrate; counting HLS segments is not worth it), and closes 5 min after the last key. 1 s is
+  steady enough: over 30 s, fixed-rate channels stayed within 0.05 Mbit/s (SRF 1 FHD 25.6, Das Erste 9.0), the others
+  moved with the picture (SRF 1 3.1 – 7.8, ZDFneo 10.1 – 13.0).
+- **The PMT's `maximum_bitrate` (`0x0E`) is not used:** of all 248 multicast channels (2026-12) 163 had none, ~33 a
+  ceiling 2 – 30× the real rate (SRF 15 Mbit/s for 3 – 8); it matched only where the rate is fixed.
 - **HLS (`/hlsmeasure`):** reads the newest segment with `Range` until every stream has been read (≤ 2 MB; audio frames
   sit up to ~600 KB in), each segment once.
 - **What frames can't tell:** AC-3 `bsmod` is 0 on every track, so an audio-description mark that HLS drops can't be
@@ -105,7 +103,7 @@ playing, joined multicast without being asked and needed a 4-state machine.
 | Audio switch | ~1.4 – 1.6 s (FHD ~2 – 2.6 s), then ~12 – 18 s behind live | ~1.1 s, at live |
 | Init7's 33-bit PTS bug (A/V `start_time` off by ~95,360 s; picture freezes or loops) | Affected: keeps retrying; Prefer multicast is the way out | Not affected |
 | Audio description, clean audio, "5.1" | [Not marked](API.md#hls-pmt) | Marked as the broadcaster sends them |
-| Teletext, DVB subtitles | Not in the stream | In the stream (not used yet) |
+| Teletext, DVB subtitles | Not in the stream | In the stream ([not used yet](#subtitles)) |
 | Needs | Internet only | Working IGMP on the home network; every stream passes the TV's relay |
 
 - **The setting** is a row in the ▶ menu (`preferMulticast` in `settings.js`, kept across restarts, TV only). Changing it
@@ -115,6 +113,10 @@ playing, joined multicast without being asked and needed a 4-state machine.
   right after. Resetting there kept such a stream reloading every ~13 s with no message.
 - **Messages point to the remedy, never apply it** (`status-text.js`): try Prefer multicast (from the 2nd HLS retry),
   check IGMP (no packets for 6 s), or relay not running. They stay until the picture moves.
+- **A channel that is off air** sends its tables (PAT, PMT, SDT) and null packets but nothing on its video or audio PIDs
+  (Deluxe Rap, 2026-12-17: 0.09 Mbit/s instead of ~5). The packets count as "received", so the IGMP check stayed quiet
+  and the app showed "Reconnecting… (attempt 7)". After 6 s without picture or sound (`avAgoMs` in `/stats`) the app
+  says the channel isn't sending them; it points to no setting, because none helps.
 
 ## <a name="relay"></a>Why a relay, and why on the TV
 
@@ -192,6 +194,18 @@ it isn't the relay; a Mac on the same Wi-Fi kept a channel for 300 s. The socket
 - **Not prevented, only recovered:** renewing the membership before the timeout is not built.
 - `/stats` counts `rejoins` per channel.
 
+## <a name="subtitles"></a>Subtitles: teletext is in sync, DVB subtitles are not
+
+**Not built yet.** Tested on BBC Two multicast (2026-12-17): the TV's player shows both, enabled from the app with
+`luna://com.webos.media/setSubtitleEnable` then `selectTrack { type: "text", index }` (`video.textTracks` stays
+empty). Teletext (page 888) is in sync with the picture; DVB subtitles run ~25 – 31 s late although both carry the same
+PTS, so the delay is the LG player's, and `setSubtitleSync` changed nothing.
+
+- **Check the screen, not the reply:** calls report success either way. As root,
+  `com.webos.service.capture/executeOneShot` with `GRAPHIC` captures only the subtitle plane.
+- **Plan:** multicast only (HLS drops both, [API](API.md#hls-pmt)); offer it where the PMT lists teletext subtitles
+  (descriptor `0x56`, type 2 or 5), which `/info` doesn't report yet. Re-apply after each reload (new `mediaId`).
+
 ## Relay tricks
 
 - <a name="buffer-option"></a>**No pre-roll (`bufferingMinTime: 0`).** Relay streams use
@@ -233,7 +247,9 @@ after ~1.4 – 1.6 s in HD and ~2 – 2.6 s in Full HD, in sync.
 
 ## App
 
-- **Plain DOM, no framework,** bundled by esbuild for Chrome 68 (webOS 5). Packaged apps have no CORS restrictions.
+- **Plain DOM, no framework,** bundled by esbuild for Chrome 68 (webOS 5). esbuild lowers only the JavaScript: the CSS
+  is shipped as written, so it uses nothing newer than Chrome 68 (no flexbox `gap`, which needs Chrome 84). Packaged
+  apps have no CORS restrictions.
 - **AI Magic Remote first:** no colour or INFO keys, and the TV grabs GUIDE and AI, so every function is on the arrows,
   OK and digits.
 - **Fast zapping:** presses within 400 ms move only the banner; the stream loads 250 ms after the last press.
@@ -249,5 +265,5 @@ after ~1.4 – 1.6 s in HD and ~2 – 2.6 s in Full HD, in sync.
   Store is not an option for an unofficial app). `apps.json` on GitHub Pages is static and links to the manifest in the
   latest GitHub release, so the release workflow never has to commit to `main`.
 - **Neutral name and id,** no official Init7 assets, streams, broadcast screenshots or telemetry.
-- **Dependabot alerts are in development tools only** (28 open on 13 Dec, 1 critical). Nothing from `node_modules` ships
-  in the `.ipk`; see [dependencies](../CONTRIBUTING.md#dependencies).
+- **Dependabot alerts are in development tools only:** nothing from `node_modules` ships in the `.ipk`; see
+  [dependencies](../CONTRIBUTING.md#dependencies).

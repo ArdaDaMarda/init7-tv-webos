@@ -12,8 +12,9 @@
 
 ### Playback & features
 
-- [ ] **Subtitles** (multicast only): check whether webOS exposes DVB subtitles or teletext natively
-      (`video.textTracks`) before considering relay decoding.
+- [ ] **Teletext subtitles** (multicast only): the TV's player shows them in sync
+      ([tested](DECISIONS.md#subtitles)); needs the relay's `/info` to report teletext subtitle pages and a ▶ menu row.
+      DVB subtitles show ~25 – 31 s late in the same player, so they stay off until that is solved.
 - [ ] **Tell duplicate languages apart on HLS:** number same-name tracks ("Deutsch 2"), as HLS
       [drops the audio-description mark](API.md#hls-pmt).
 - [ ] **"5.1" label from the audio frames:** the PMT is missing or wrong on 44 of 150 tracks

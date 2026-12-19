@@ -41,6 +41,7 @@ function videoBadges(ch) {
 
 function render() {
   if (!channel) return;
+  channel = channels.byId(channel.id) || channel; // the lineup's latest entry: number, name and logo can change
   const { now, next } = epg.nowNext(channel.id);
   const fav = channels.isFav(channel.id) ? '<span class="fav">★</span>' : '';
   const video = videoBadges(channel);

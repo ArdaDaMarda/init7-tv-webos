@@ -24,6 +24,7 @@ export function createSession(ch) {
     trackInfo: null, // broadcaster PMT descriptions matching trackLangs (display & AD skip only)
     videoCodec: null, // video codec from the PMT ('HEVC', 'H.264', 'MPEG-2', ...)
     noMulticast: false, // multicast-only channel received 0 UDP packets after 6 s
+    noAv: false, // multicast arrives, but no picture or sound in it for 6 s (the channel sends only tables)
     starting: null, // App.startLog entry of the current start, until its clock runs
   };
 }
