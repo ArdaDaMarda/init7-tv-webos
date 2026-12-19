@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-19
+
 ### Added
 
 - Stream info shows the video bitrate on multicast, updated every second ("1280×720p50 · H.264 · 5.9 Mbit/s"). The
