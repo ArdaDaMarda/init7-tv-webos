@@ -131,7 +131,8 @@ body.guide-open #video {
   text-align: center;
 }
 /* ---- Info banner ---- */
-#banner {
+#banner,
+.g-panel {
   position: absolute;
   left: 64px;
   right: 64px;
@@ -139,7 +140,22 @@ body.guide-open #video {
   padding: 28px 40px 24px;
   background: var(--panel);
   border-radius: 20px;
+}
+#banner {
   z-index: 10;
+}
+/* The guide's details window: the same panel over a dimmed guide. */
+.g-detail {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  background: rgba(0, 0, 0, 0.6);
+  z-index: 25; /* above the guide's spinner and status line */
+}
+.g-panel {
+  background: #171a22;
 }
 .b-head {
   display: flex;
@@ -148,7 +164,8 @@ body.guide-open #video {
 .b-head > :not(:last-child) {
   margin-right: 24px;
 }
-#banner .logo {
+#banner .logo,
+.g-panel .logo {
   width: 128px;
   height: 72px;
 }
@@ -246,10 +263,13 @@ body.guide-open #video {
   font-size: 27px;
   line-height: 1.45;
   color: var(--soft);
+  /* Shown in full; fitDescription() sets a line clamp only if it doesn't fit on the screen. */
   display: -webkit-box;
-  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.b-desc.long {
+  font-size: 23px;
 }
 .b-meta {
   margin-top: 16px;
@@ -283,7 +303,8 @@ body.guide-open #video {
   margin: 0 6px;
   font-variant-numeric: tabular-nums;
 }
-#banner .hints {
+#banner .hints,
+.g-panel .hints {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
@@ -633,6 +654,21 @@ body.guide-open #video {
   font-size: 22px;
   color: var(--dim);
   font-variant-numeric: tabular-nums;
+}
+/* The star comes from a taller fallback font: without this it moves the details below down. */
+.g-ch .fav {
+  line-height: 0;
+}
+.g-chan .num.fav {
+  color: var(--fav);
+  line-height: 24px;
+}
+/* Under the number, so the channel name keeps its width. */
+.g-chan .num.fav i {
+  display: block;
+  font-size: 18px;
+  font-style: normal;
+  line-height: 18px;
 }
 .g-chan .logo {
   width: 72px;

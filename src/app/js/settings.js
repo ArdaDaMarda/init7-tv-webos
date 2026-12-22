@@ -1,4 +1,4 @@
-// Persistent per-TV settings (last channel, favourites, audio language, lineup cache).
+// Persistent per-TV settings (last channel, favourites, audio track per channel, lineup cache).
 // localStorage access is guarded so the module also loads outside a browser (unit tests).
 const KEY = 'init7tv.settings';
 let data = {};

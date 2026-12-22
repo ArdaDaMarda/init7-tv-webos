@@ -108,7 +108,8 @@ function tune(ch, opts = {}) {
   if (cur && cur.id !== ch.id) prevChannel = cur.id;
   if ('favMode' in opts) favMode = opts.favMode;
   settings.set('lastChannel', ch.id);
-  player.play(ch);
+  // Choosing the channel that already plays only shows its banner; one that hangs or retries starts anew.
+  if (!player.isPlaying(ch)) player.play(ch);
   banner.show(ch);
 }
 
@@ -172,6 +173,8 @@ function digit(d) {
   if (Number(numBuf) * 10 > channels.all().length) commitNumber();
   else numTimer = setTimeout(commitNumber, 1500);
 }
+
+const ZAP_KEYS = [K.UP, K.DOWN, K.CH_UP, K.CH_DOWN];
 
 function liveKey(k) {
   switch (k) {
@@ -240,6 +243,9 @@ function dispatch(k) {
     }
     return k === K.BACK ? liveKey(k) : true;
   }
+  // Any other key applies to the channel just zapped to. Switching later would show its banner behind the list and
+  // drop a digit typed meanwhile.
+  if (zapTimer && !ZAP_KEYS.includes(k)) tune(zapTarget);
   if (d >= 0) {
     // Pressing 0 on its own recalls the previous channel; 10, 20, 100 still work normally.
     if (d === 0 && !numBuf) {
@@ -303,6 +309,11 @@ document.addEventListener('keydown', (e) => {
     }
     return;
   }
+  // Holding OK in the guide must not open and close a programme's details, or run through the evenings.
+  if (okContinued && guide.visible()) {
+    e.preventDefault();
+    return;
+  }
   if (dispatch(k)) e.preventDefault();
 });
 
@@ -329,7 +340,8 @@ document.addEventListener('wheel', (e) => {
 document.getElementById('video').addEventListener('click', () => {
   if (chlist.visible()) chlist.hide();
   else if (menu.visible()) menu.hide();
-  else if (!guide.visible() && player.current()) banner.show(player.current());
+  else if (guide.visible()) guide.hide();
+  else if (player.current()) banner.show(player.current());
 });
 
 // Switch broken channel logo images to their text monogram fallback (img errors do not bubble).
@@ -346,12 +358,15 @@ document.addEventListener(
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
-    menu.hide(); // Stream info would keep measuring: it doesn't close by itself
+    // Coming back shows the channel's banner, not a list or guide from hours ago; Stream info would keep measuring.
+    [guide, chlist, menu, banner].forEach((w) => w.hide());
     player.suspend();
-  } else if (authDenied) {
+    return;
+  }
+  player.resume(); // also without a channel: allows streams again
+  if (authDenied) {
     start();
   } else {
-    player.resume();
     if (player.current()) banner.show(player.current());
     housekeep();
   }

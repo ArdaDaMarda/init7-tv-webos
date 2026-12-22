@@ -104,7 +104,7 @@ test('nextAfterFailure retries on the same transport; a filtered track drops to 
   const r2 = nextAfterFailure(s, notStarted);
   assert.equal(r2.delay, 2000);
   assert.equal(r2.gaveUpTrack, 1);
-  assert.deepEqual(r2.patch, { failures: 2, filterFails: 0, filterGaveUp: true, track: 0 });
+  assert.deepEqual(r2.patch, { failures: 2, filterFails: 0, track: 0 });
 
   // A relay service that isn't available never costs the chosen track, however often it fails.
   const down = createSession(mcCh);

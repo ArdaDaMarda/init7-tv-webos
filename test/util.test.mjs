@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { channelAbbr, esc, isSpecialLanguage, langName, logoHtml, progress } from '../src/app/js/util.js';
+import { channelAbbr, day, esc, isSpecialLanguage, langName, logoHtml, progress } from '../src/app/js/util.js';
 
 test('esc escapes HTML from API text', () => {
   assert.equal(esc('<b>"Tom" & \'Jerry\'</b>'), '&lt;b&gt;&quot;Tom&quot; &amp; &#39;Jerry&#39;&lt;/b&gt;');
   assert.equal(esc(null), '');
+});
+
+test('day is an English weekday with the Swiss date order', () => {
+  assert.equal(day(new Date(2026, 11, 22, 20, 15).getTime()), 'Tue 22.12.');
+  assert.equal(day(new Date(2027, 0, 3).getTime()), 'Sun 03.01.');
 });
 
 test('progress is clamped to 0..100', () => {

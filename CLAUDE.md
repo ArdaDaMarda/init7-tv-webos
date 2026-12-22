@@ -2,8 +2,8 @@
 
 Unofficial LG webOS TV app for Init7 TV7: a plain-DOM web UI in `src/app` and a webOS JS service in `src/service`
 that relays multicast to HTTP on the TV. Read [docs/DECISIONS.md](docs/DECISIONS.md) before changing behaviour: it
-holds the reasons and measurements behind the rules below. [ARCHITECTURE](docs/ARCHITECTURE.md), [API](docs/API.md),
-[ROADMAP](docs/ROADMAP.md) and [CONTRIBUTING](CONTRIBUTING.md) cover the rest.
+holds the reasons and measurements behind the rules below. [ARCHITECTURE](docs/ARCHITECTURE.md), [API](docs/API.md) and
+[CONTRIBUTING](CONTRIBUTING.md) cover the rest.
 
 ## Commands
 
@@ -41,6 +41,8 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
   ([hls-relay](docs/DECISIONS.md#hls-relay)).
 - **A single-track stream that fails twice falls back to the default track** (`nextAfterFailure` in
   `player-state.js`), or a missing track retries for good.
+- **Channels start on track 0 unless the user chose another there** (`audio-memory.js`, kept across restarts); never skip
+  or pick a track automatically ([audio-memory](docs/DECISIONS.md#audio-memory)).
 - **Delivery is the user's choice, never switched automatically** (**Prefer multicast**, `preferMulticast` in
   `settings.js`; `selectStream` in `player-state.js`). Retries and the 12 s stall watchdog stay on the same transport;
   messages (`status-text.js`) may point to the toggle but never flip it. Failures reset only after 10 s of playback

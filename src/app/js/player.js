@@ -2,6 +2,7 @@
 // MP2/AC-3 audio), which only the TV's hardware player decodes - not hls.js/MSE.
 // It plays both HLS and the relay's plain MPEG-TS over HTTP.
 import { actions } from './actions.js';
+import { recallTrack, rememberTrack } from './audio-memory.js';
 import { streamId } from './channels.js';
 import {
   buildStreamUrl,
@@ -13,11 +14,15 @@ import {
 } from './player-state.js';
 import { relay } from './relay.js';
 import { settings } from './settings.js';
-import { cachedPmtInfo, fetchPmtInfo, labelText, matchesPlayer, trackLabel } from './tracks.js';
+import { cachedPmtInfo, fetchPmtInfo, labelText, matchesPlayer, sameLang, trackLabel } from './tracks.js';
 
 const video = document.getElementById('video');
 const NO_PACKET_MS = 6000;
+// Returning to a multicast channel can take up to 9.6 s until its first packet although IGMP works (see DECISIONS.md),
+// so once multicast has played, the IGMP hint waits this much longer.
+const NO_PACKET_EXTRA_MS = 5000;
 const START_LOG_SIZE = 30;
+const TRACK_GONE = 'Audio track not available, playing the default track';
 const MP2T = 'video/mp2t';
 // Relay streams carry a webOS media pipeline option (undocumented; its keys are in the TV's libpf). By
 // default the pipeline prerolls a live stream for ~4 s after the first frame; with a buffering minimum of
@@ -32,6 +37,8 @@ let attempt = createAttempt(); // per attached stream, replaced on every attach
 let retryTimer = 0;
 let noPacketTimer = 0;
 let loadGen = 0;
+let suspended = false; // the app is in the background: nothing may be attached until resume()
+let multicastWorked = false; // multicast has played since the app started, so IGMP works
 let onState = () => {};
 let onTracks = () => {};
 
@@ -71,14 +78,20 @@ function logStart(kind) {
 
 function checkNoPackets(s) {
   noPacketTimer = 0;
-  if (session !== s || s.via !== 'relay' || !relay.isReady()) return;
+  if (suspended || session !== s || s.via !== 'relay' || !relay.isReady()) return;
   fetch(relay.statsUrl())
     .then((r) => r.json())
     .then((st) => {
-      if (session !== s || s.via !== 'relay' || (s.starting && s.starting.playingMs !== null)) return;
+      if (suspended || session !== s || s.via !== 'relay' || (s.starting && s.starting.playingMs !== null)) return;
       const feeds = (st && st.feeds) || [];
       const feed = feeds.find((f) => f.channel === streamId(s.ch));
-      if ((feed && feed.packets === 0) || (!feed && /^addMembership:/.test((st && st.lastError) || ''))) {
+      const silent = !!feed && feed.packets === 0;
+      if (silent && multicastWorked && !s.silentOnce) {
+        // A retry in between attaches anew and checks again after NO_PACKET_MS; that second check counts too.
+        s.silentOnce = true;
+        clearTimeout(noPacketTimer);
+        noPacketTimer = setTimeout(() => checkNoPackets(s), NO_PACKET_EXTRA_MS);
+      } else if (silent || (!feed && /^addMembership:/.test((st && st.lastError) || ''))) {
         s.noMulticast = true;
         onState('no-multicast', retryContext(s));
       } else if (feed && feed.pmt && (feed.avAgoMs === null || feed.avAgoMs >= NO_PACKET_MS)) {
@@ -128,7 +141,7 @@ function attach(url, type, via) {
 // Any non-default track is reloaded through the relay by index (/hls?track=n or /udp/...?track=n).
 function load() {
   const s = session;
-  if (!s) return;
+  if (!s || suspended) return;
   const gen = ++loadGen;
   const plan = selectStream(s, {
     hasBridge: !!window.PalmServiceBridge,
@@ -159,30 +172,30 @@ function play(ch, kind) {
   const tune = !session || session.ch !== ch;
   if (tune) {
     session = createSession(ch);
+    applyRemembered(session);
   } else {
     session.failures = 0;
     session.noMulticast = false;
     session.noAv = false;
+    session.silentOnce = false;
   }
+  if (suspended) return; // e.g. the end of a fast zap: resume() starts the channel
   logStart(kind || (tune ? 'tune' : 'reload'));
   onState('loading');
   load();
 }
 
 function scheduleRetry(reason) {
-  if (!session || retryTimer) return;
+  if (!session || retryTimer || suspended) return;
   const step = nextAfterFailure(session, attempt, reason);
   const gaveUp = 'gaveUpTrack' in step ? trackName(step.gaveUpTrack) : null;
   Object.assign(session, step.patch);
+  if ('gaveUpTrack' in step) session.remembered = null;
   session.retries++;
   session.lastRetry = { reason, time: Date.now() };
   if ('gaveUpTrack' in step) {
     const now = trackName(0);
-    actions.toast(
-      gaveUp && now
-        ? `${gaveUp} not available on this stream, playing ${now}`
-        : 'Audio track not available, playing the default track',
-    );
+    actions.toast(gaveUp && now ? `${gaveUp} not available on this stream, playing ${now}` : TRACK_GONE);
   }
   if ('track' in step.patch) onTracks(); // the active track changed: refresh the menu and banner
 
@@ -224,23 +237,41 @@ function audioInfo() {
   return { index: i + 1, total: session.trackLangs.length, lang: session.trackLangs[i], label: labelOf(i) };
 }
 
-function isAdTrack(s, i) {
-  const info = s.trackInfo && s.trackInfo[i];
-  if (info && info.purpose === 'description') return true;
-  return /^(nar|qad)$/i.test((info && info.lang) || s.trackLangs[i] || '');
+// Whether the remembered track is still where it was: the index exists and its language matches (special codes
+// such as `nar` match any, because HLS and multicast can name the same track differently).
+const fits = (saved, langs) => saved.track < langs.length && sameLang(saved.lang, langs[saved.track]);
+
+// Starts the session on the track last chosen on this channel, if any. A track list that is already known is
+// checked first; otherwise checkRemembered() does it once the stream plays.
+function applyRemembered(s) {
+  const saved = recallTrack(s.ch.id);
+  if (!saved) return;
+  let langs = s.trackLangs;
+  if (!langs.length) {
+    const hls = s.ch.hls && !(preferMulticast() && window.PalmServiceBridge) ? s.ch.hls : null;
+    const cached = cachedPmtInfo(streamId(s.ch), hls);
+    langs = ((cached && cached.audio) || []).map((t) => t.lang);
+    s.langsFromPmt = true; // a single-track stream doesn't tell the other tracks
+  }
+  if (langs.length && !fits(saved, langs)) return;
+  s.track = saved.track;
+  s.remembered = saved;
 }
 
-// Skips track 0 if it is audio description (e.g. UK NAR), unless the user chose a track or filtering gave up.
-function initialTrack(s) {
-  // Clamped: a reloaded stream may report fewer tracks than before.
-  if (s.trackChosen || s.filterGaveUp || s.track > 0) return Math.min(s.track, Math.max(0, s.trackLangs.length - 1));
-  if (s.trackLangs.length > 1 && isAdTrack(s, 0)) {
-    const main = s.trackLangs.findIndex(
-      (_, i) => !isAdTrack(s, i) && !(s.trackInfo && s.trackInfo[i] && s.trackInfo[i].purpose),
-    );
-    return main >= 0 ? main : 0;
-  }
-  return 0;
+// Checks a remembered track against the channel's track list, once that is known. If the list has changed, the
+// channel plays its default track; the choice stays stored, as some channels change their tracks per programme.
+function checkRemembered(s) {
+  if (!s.remembered || !s.trackLangs.length) return;
+  const ok = fits(s.remembered, s.trackLangs);
+  s.remembered = null;
+  if (ok) return;
+  s.track = 0;
+  s.filterFails = 0;
+  if (!s.filtered) return; // desktop: the player already has all tracks
+  actions.toast(TRACK_GONE);
+  logStart('audio');
+  onState('loading');
+  load();
 }
 
 // Applies PMT info of the transport that plays. Returns whether anything shown changed. With `replace`, a
@@ -272,7 +303,9 @@ function applyInfo(s, info, replace) {
 function loadTrackInfo(s) {
   fetchPmtInfo(streamId(s.ch), infoHls(s)).then(
     (info) => {
-      if (session === s && applyInfo(s, info, true)) onTracks();
+      if (session !== s) return;
+      if (applyInfo(s, info, true)) onTracks();
+      checkRemembered(s);
     },
     (e) => {
       console.warn('[init7tv] track info unavailable', e);
@@ -302,6 +335,8 @@ video.addEventListener('playing', () => {
   const s = session;
   s.noMulticast = false;
   s.noAv = false;
+  s.silentOnce = false;
+  if (s.via === 'relay') multicastWorked = true;
   if (s.starting && s.starting.playingMs === null) {
     s.starting.playingMs = Date.now() - s.starting.t0;
     attempt.runBase = video.currentTime;
@@ -318,9 +353,10 @@ video.addEventListener('playing', () => {
     if (cached) {
       applyInfo(s, cached, false);
     } else if ((!s.trackInfo || s.langsFromPmt) && window.PalmServiceBridge) {
-      loadTrackInfo(s); // tracks were cleared by a delivery change: read them from the new transport
+      loadTrackInfo(s); // a remembered track or a delivery change: read the full list from this transport
     }
     onTracks();
+    checkRemembered(s);
     return;
   }
   const at = tracks();
@@ -328,41 +364,32 @@ video.addEventListener('playing', () => {
   s.langsFromPmt = false;
   const cached = cachedPmtInfo(streamId(s.ch), infoHls(s));
   applyInfo(s, cached, false);
-  const want = initialTrack(s);
-  if (want > 0 && window.PalmServiceBridge) {
-    s.track = want;
-    s.trackChosen = true;
-    logStart('audio');
-    onState('loading');
-    load();
-    if (!cached) loadTrackInfo(s); // video codec & labels for the menu
-    return;
-  }
-  if (want > 0) {
-    s.track = want;
-    s.trackChosen = true;
-    applyNativeTrack(want); // desktop browser: no relay
-  }
+  checkRemembered(s);
+  // Clamped: a reloaded stream may report fewer tracks than before.
+  s.track = Math.max(0, activeIndex());
+  if (s.track > 0) applyNativeTrack(s.track); // only on a desktop browser: the relay delivers other tracks filtered
   if (!cached && window.PalmServiceBridge) {
     loadTrackInfo(s); // video codec & labels for display
-  } else if (want > 0 || s.videoCodec || s.trackInfo) {
+  } else if (s.track > 0 || s.videoCodec || s.trackInfo) {
     onTracks();
   }
 });
 
 // Plays the given audio track on the current channel by reloading the stream with it
-// (on a desktop browser, without the relay, by switching it in the player).
+// (on a desktop browser, without the relay, by switching it in the player), and remembers it for the channel.
 function selectAudio(i) {
-  if (!session || i < 0 || i >= session.trackLangs.length || i === activeIndex()) return;
+  if (!session || i < 0 || i >= session.trackLangs.length) return;
+  // Also when it plays already: choosing the default after a fallback drops the remembered track.
+  rememberTrack(session.ch.id, i, session.trackLangs[i]);
+  session.remembered = null;
+  if (i === activeIndex()) return;
   session.track = i;
-  session.trackChosen = true;
   if (!window.PalmServiceBridge) {
     applyNativeTrack(i);
     onTracks();
     return;
   }
   session.filterFails = 0;
-  session.filterGaveUp = false;
   logStart('audio');
   onState('loading');
   load();
@@ -432,8 +459,17 @@ setInterval(() => {
   }
 }, 3000);
 
+// Whether `ch` plays from the same streams and its picture moves: started, no retry waiting, and the clock advanced at
+// the watchdog's last look.
+function isPlaying(ch) {
+  const cur = session && session.ch;
+  if (!cur || !ch || ch.id !== cur.id || ch.hls !== cur.hls || ch.stream !== cur.stream) return false;
+  return !suspended && !retryTimer && !session.starting && attempt.playBase !== null && attempt.stuckTicks === 0;
+}
+
 export const player = {
   play,
+  isPlaying,
   current: () => (session ? session.ch : null),
   // The lineup was reloaded: numbers follow the position in the lineup, and names and logos can change too. The
   // playing channel takes its fresh entry when that plays the same streams (start() tunes a changed one anew).
@@ -445,12 +481,18 @@ export const player = {
     session = null;
     attach(null);
   },
+  // The app went to the background. Whatever would still start a stream (the relay getting ready, a pending zap or
+  // channel number) only changes the session; resume() starts it.
   suspend() {
+    suspended = true;
+    loadGen++;
     attach(null);
   },
   resume() {
+    suspended = false;
     if (!session) return;
-    session.filterGaveUp = false; // the app was away for a while: try the remembered track again
+    // The app was away for a while: after a fallback to the default, try the remembered track again.
+    if (session.track === 0) applyRemembered(session);
     play(session.ch, 'resume');
   },
   // Restarts the current stream by hand (menu entry), keeping the chosen audio track.
@@ -474,7 +516,6 @@ export const player = {
       retries: 0,
       lastRetry: null,
       filterFails: 0,
-      filterGaveUp: false,
     });
     play(session.ch, 'mode');
     onTracks();

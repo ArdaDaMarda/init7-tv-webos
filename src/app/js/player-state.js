@@ -11,19 +11,19 @@ export function createSession(ch) {
   return {
     ch,
     track: 0, // chosen audio track index (0 = broadcaster default)
-    trackChosen: false, // explicit user choice or one-time AD skip already applied
+    remembered: null, // { track, lang } stored for this channel, until checked against its track list
     filtered: false, // the current stream is a single-track stream from the relay
     failures: 0, // consecutive failures without STABLE_PLAY_S of playback in between
     retries: 0, // all retries on this channel since it was tuned (stream info)
     lastRetry: null, // { reason, time } of the latest retry (stream info)
     filterFails: 0, // consecutive start failures on the current filtered track
-    filterGaveUp: false, // gave up on non-default track until channel change, resume or manual pick
     via: null, // 'hls' | 'relay-hls' (HLS through the relay) | 'relay' (multicast)
     trackLangs: [], // languages reported by video.audioTracks (full stream)
-    langsFromPmt: false, // trackLangs are unknown for this transport (delivery changed on a filtered stream): take the PMT's
-    trackInfo: null, // broadcaster PMT descriptions matching trackLangs (display & AD skip only)
+    langsFromPmt: false, // trackLangs are unknown for this transport (the stream started filtered, or the delivery changed): take the PMT's
+    trackInfo: null, // broadcaster PMT descriptions matching trackLangs (display only)
     videoCodec: null, // video codec from the PMT ('HEVC', 'H.264', 'MPEG-2', ...)
-    noMulticast: false, // multicast-only channel received 0 UDP packets after 6 s
+    noMulticast: false, // multicast-only channel received 0 UDP packets for 6 s (11 s once multicast has worked)
+    silentOnce: false, // the first check found 0 packets, but multicast has worked before: checked once more
     noAv: false, // multicast arrives, but no picture or sound in it for 6 s (the channel sends only tables)
     starting: null, // App.startLog entry of the current start, until its clock runs
   };
@@ -77,7 +77,7 @@ export function nextAfterFailure(session, attempt, reason) {
     if (filterFails < FILTER_ATTEMPTS) return { delay, patch: { failures, filterFails } };
     return {
       delay,
-      patch: { failures, filterFails: 0, filterGaveUp: true, track: 0 },
+      patch: { failures, filterFails: 0, track: 0 },
       gaveUpTrack: session.track,
     };
   }

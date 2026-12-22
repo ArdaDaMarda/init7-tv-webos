@@ -71,7 +71,7 @@ BBC One, ITV, Channel 4): the newest HLS segment's PMT against the same channel'
 | Original PIDs | Video `256`, audio from `257` | None; the **track order is kept**, so `/hls?track=<n>` and `/udp/…?track=<n>` mean the same track |
 | Supplementary audio descriptor (`0x7f`/`0x06`): editorial classification 1 = audio description, 2 = clean audio | Dropped | Audio description and clean audio are **not marked** |
 | ISO 639 `audio_type` (2 = hearing impaired, 3 = visual impaired commentary) | Always `0` | Same |
-| ISO 639 language of the track | Replaced by the supplementary descriptor's language where there is one: SRF 1 `nar` → `deu`, RTS 1 `nar` → `fra`, Das Erste `mis`/`qks` → `deu`, ZDF and ORF 2 `mis` → `deu`, arte D `mul` → `deu` | An audio-description track looks like a second "Deutsch" / "Français". Codes without that descriptor survive (BBC One, ITV, Channel 4 `NAR`; TF 1 `qad`), so the track-0 `NAR` skip still works on Channel 4 |
+| ISO 639 language of the track | Replaced by the supplementary descriptor's language where there is one: SRF 1 `nar` → `deu`, RTS 1 `nar` → `fra`, Das Erste `mis`/`qks` → `deu`, ZDF and ORF 2 `mis` → `deu`, arte D `mul` → `deu` | An audio-description track looks like a second "Deutsch" / "Français". Codes without that descriptor survive (BBC One, ITV, Channel 4 `NAR`; TF 1 `qad`) |
 | AC-3 as DVB stream type `0x06` with the AC-3 descriptor (`0x6a`, channel layout) | ATSC stream type `0x81` with a registration descriptor, no layout | "Dolby Digital" is shown, never "5.1" |
 | MPEG-2 audio stream type `0x04` | `0x03` | None (both MP2) |
 | Teletext, DVB subtitles (TF 1, ITV), HbbTV AIT, SCTE-35, DSM-CC data, `stream_identifier`, `max_bitrate`, AVC descriptors | Dropped | No subtitles or teletext can come from HLS |

@@ -10,12 +10,14 @@ const root = document.getElementById('chlist');
 const ROW_H = 92;
 const PAGE = 7;
 const BUFFER = 3;
+const HIDE_MS = 60000; // the list closes after this long without a key or the pointer
 const VALID_TABS = new Set(CHANNEL_TABS.map((t) => t.key));
 
 let tab = 'all';
 let items = [];
 let focus = 0;
 let focusedEl = null;
+let timer = 0;
 const rendered = new Map(); // index -> row DOM element (only the visible window + buffer)
 
 root.innerHTML = `
@@ -128,7 +130,13 @@ function setTab(t, persist = true) {
 }
 
 function hide() {
+  clearTimeout(timer);
   root.classList.add('hidden');
+}
+
+function armTimer() {
+  clearTimeout(timer);
+  timer = setTimeout(hide, HIDE_MS);
 }
 
 function choose(i) {
@@ -139,6 +147,7 @@ function choose(i) {
 }
 
 function toggleFav() {
+  armTimer(); // holding OK doesn't come through onKey
   const ch = items[focus];
   if (!ch) return;
   const added = channels.toggleFav(ch.id);
@@ -157,6 +166,7 @@ function toggleFav() {
 }
 
 // Magic Remote pointer support.
+root.addEventListener('mousemove', armTimer);
 list.addEventListener('mousemove', (e) => {
   const row = e.target.closest('.cl-row');
   if (row && Number(row.dataset.i) !== focus) setFocus(Number(row.dataset.i));
@@ -178,6 +188,7 @@ export const chlist = {
     root.classList.remove('hidden');
     if (favMode && channels.favourites().length) setTab('fav', false);
     else setTab(settings.get('chlistTab', 'all'), false);
+    armTimer();
   },
   hide,
   toggleFav,
@@ -189,6 +200,7 @@ export const chlist = {
     }
   },
   onKey(k) {
+    armTimer();
     switch (k) {
       case K.UP:
         setFocus(focus - 1);

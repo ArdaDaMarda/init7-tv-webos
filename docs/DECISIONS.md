@@ -23,6 +23,22 @@ track returns `502`; after two failed starts the player falls back to track 0.
 precautions (`tools/avsync/`), `selectTrack` stays in sync on a relay stream, but on Init7's HLS every switch froze the
 picture for 8 – 12 s, even with the same codec.
 
+### <a name="audio-memory"></a>The chosen track is remembered per channel
+
+**Decision:** every channel starts on its default track (track 0) until the user picks another one there. That choice is
+kept across restarts (`audio-memory.js`), and the channel then starts directly on `?track=<n>`, with one load. Choosing
+the default removes it.
+
+- **Track 0 is never skipped,** also not when it is audio description (Channel 4's `NAR`): until 1.6.0 the app did, but
+  only after the full stream had started, so such channels loaded twice on every visit. Pick the main track once instead.
+- **Stored as index and language.** HLS and multicast have the same track order, so one entry serves both. The full track
+  list is read once the stream plays; if the index is gone or its language differs, the default plays. Special codes
+  match any language, as HLS renames some (`nar` → `deu`).
+- **A mismatch or a failed start doesn't delete the choice:** a track can be missing for one programme or during a network
+  problem. The next visit tries it again.
+- **Cost:** on HLS a remembered track plays through the relay from the start, ~12 – 18 s behind live like after a switch
+  by hand. Start times with a remembered track are not measured yet.
+
 ## <a name="parse-as-sent"></a>Labels show what is sent, nothing guessed
 
 **Decision:** track names, purposes, "5.1" and the video codec come unchanged from the PMT of the transport that plays.
@@ -56,7 +72,7 @@ dump.
 | PMT stereo, frames 5.1 (Channel 5 track 2) | 1 | "5.1" missing |
 | PMT mono, frames 2.0 or 5.1 (Puls 8 track 1) | 1 | "5.1" missing |
 
-Correcting labels from the frames is [not decided](ROADMAP.md#playback--features).
+Labels are not corrected from the frames; [Stream info](#measured-audio) shows both.
 
 ## <a name="measured-audio"></a>Measured values appear only in Stream info
 
@@ -112,7 +128,7 @@ playing, joined multicast without being asked and needed a 4-state machine.
 - **Recovered means 10 s of playback** (`STABLE_PLAY_S`), not `playing`, which webOS also fires on a stream that freezes
   right after. Resetting there kept such a stream reloading every ~13 s with no message.
 - **Messages point to the remedy, never apply it** (`status-text.js`): try Prefer multicast (from the 2nd HLS retry),
-  check IGMP (no packets for 6 s), or relay not running. They stay until the picture moves.
+  check IGMP (no packets for 6 s, or [11 s once multicast has worked](#multicast-rejoin)), or relay not running. They stay until the picture moves.
 - **A channel that is off air** sends its tables (PAT, PMT, SDT) and null packets but nothing on its video or audio PIDs
   (Deluxe Rap, 2026-12-17: 0.09 Mbit/s instead of ~5). The packets count as "received", so the IGMP check stayed quiet
   and the app showed "Reconnecting… (attempt 7)". After 6 s without picture or sound (`avAgoMs` in `/stats`) the app
@@ -130,13 +146,15 @@ playing, joined multicast without being asked and needed a 4-state machine.
 - <a name="relay-cpu"></a>**Writes are not batched.** The relay takes ~32 % of one of the G5's three cores at 27 Mbit/s,
   with the whole TV ~35 % busy. Batching to 16 KB / 15 ms cut that to ~20 % in a test with `curl` as the client; a ring
   buffer changed nothing (30 %). Not built: no packets are lost, the TV has room, and it would touch a working playback
-  path. Kept as an [option](ROADMAP.md#maintenance--distribution).
+  path. Worth another look if playback stutters or `RcvbufErrors` rises; batch after the audio filter and flush when a
+  stream ends.
 - **Node 8 syntax stays.** The G5 runs the service on Node 20.12, but other TVs may have an older Node.
 
 ## <a name="multicast-rejoin"></a>Returning to a multicast channel within ~12 s is slow
 
 **Decision:** accepted as a limit outside the app. Only the current channel stays joined. Keeping the previous one
-joined for 30 s is an [idea](ROADMAP.md#playback--features).
+joined for 30 s was considered and dropped: the wait counts from the *leave*, so the slow window would only move from
+~2 – 12 s to ~32 – 42 s after the switch, for up to ~27 Mbit/s more in between.
 
 **What happens:** after the TV leaves a group, its data comes back only ~12 s after the *leave*, however early it joins
 again. Coming back after 5 s takes up to ~9 s instead of ~3 s; only an immediate return is fast. Measured on 13 Dec on
@@ -155,8 +173,10 @@ In the app, 10 starts each: SRF 1 after ~5 s away took 8.6 s (median `runningMs`
 
 - **Cause not known.** The socket test rules out the app and the relay. What remains is the TV's kernel, the home router
   or switch, or Init7's network.
-- **The IGMP hint appears during the wait,** although IGMP works (seen on the TV). It stays at 6 s (`NO_PACKET_MS`): a
-  later hint would also come later for a real IGMP problem.
+- **The IGMP hint waits longer once multicast has worked:** 6 s without a packet (`NO_PACKET_MS`) until multicast has
+  played for the first time since the app started, then 11 s (`NO_PACKET_EXTRA_MS`), longer than the slowest return
+  measured (9.6 s). Until 1.6.0 it came at 6 s always and blamed the router during a slow return. A group that can't be
+  joined at all is still reported at 6 s.
 - **Not the Wi-Fi problem** that [drops playing channels](#lost-membership): measured again after that was fixed, 7.1 –
   7.2 s after 5 s away (4 of 4), 9.6 s after 3 s.
 - **A chosen audio track survives the wait:** `?track=<n>` waits 6 s for the PMT (`UDP_PMT_TIMEOUT_MS`) and two failures
@@ -242,6 +262,8 @@ after ~1.4 – 1.6 s in HD and ~2 – 2.6 s in Full HD, in sync.
 - **The last 30 segments are remembered,** so an outdated playlist can't bring an old one back (a safeguard, not seen on
   Init7). Not by `#EXT-X-MEDIA-SEQUENCE`: if a restarted stream counted from a lower number, playback would wait for
   good.
+- **A segment is sent only once it is complete.** Passing it on as it arrives would save at most ~0.8 s of the ~2 – 2.6 s in
+  Full HD (19 MB segments), but one that fails halfway could no longer be fetched again.
 - **Tried and dropped:** parallel segment download (slower: 1.7 vs 1.4 s, FHD 3.1 vs 2.1 s), demand-paced fetches (no
   gain), and keeping a multicast join open alongside HLS (wastes bitrate).
 
@@ -252,11 +274,25 @@ after ~1.4 – 1.6 s in HD and ~2 – 2.6 s in Full HD, in sync.
   apps have no CORS restrictions.
 - **AI Magic Remote first:** no colour or INFO keys, and the TV grabs GUIDE and AI, so every function is on the arrows,
   OK and digits.
-- **Fast zapping:** presses within 400 ms move only the banner; the stream loads 250 ms after the last press.
+- **Descriptions are shown in full on request,** in Programme details and on OK in the guide. Cut to four lines, 15 of the 18
+  at 20:15 on the first 20 channels were incomplete in the guide's preview (22 Dec; 67 of 198 on all channels). The panel
+  grows instead of scrolling; a text too long for the screen gets a smaller font.
+- **BACK in the guide goes to the toolbar,** then closes: from channel 120 it was out of reach with the arrows, and ◀ ▶ stay
+  for scrolling through time.
+- **Every window closes by itself,** as a still image left for hours is bad for an OLED and goes stale: banner 6 s, ▶ menu
+  15 s, channel list 1 min, Programme details 2 min (the longest text on 22 Dec had 427 words), guide and Stream info
+  5 min after the last key. All close when the app goes to the background.
+- **▶ in the ▶ menu only opens submenus (›),** as one press too many would reload the stream or change the delivery.
+- **Choosing the channel that already plays doesn't reload it** (`player.isPlaying`), so OK, OK shows the banner. It does if
+  the picture isn't moving, when a fresh start is what the user wants.
+- **Fast zapping:** presses within 400 ms move only the banner; the stream loads 250 ms after the last press, or at once on
+  any other key.
+- **No stream in the background:** `player.suspend()` blocks every start until `resume()`. A relay that gets ready late, a
+  fast zap or a channel number still pending only changes the channel, which plays on return.
 - **Long-lived sessions:** guide reloads every 3 h, lineup every 6 h, API calls time out at 15 s with 2 retries, and
   transient refresh failures keep the cached lineup.
-- **No Settings screen or cross-channel audio memory:** the one setting is a row in the ▶ menu. Starting on each
-  channel's default track (skipping only a track-0 audio description like `NAR`) keeps HLS starts fast.
+- **No Settings screen or cross-channel audio memory:** the one setting is a row in the ▶ menu. A chosen audio track is
+  [remembered for its channel only](#audio-memory), so all other channels keep their fast HLS starts.
 - **EPG fields are [often empty](API.md#epg-fields):** show only what exists.
 
 ## Project

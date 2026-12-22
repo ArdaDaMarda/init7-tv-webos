@@ -42,7 +42,8 @@ export const cachedPmtInfo = (channelId, hlsUrl) => {
   return fresh(hit) && hit.info ? hit.info : null;
 };
 
-const sameLang = (a, b) => {
+// Whether two codes can name the same track's language; special codes match any.
+export const sameLang = (a, b) => {
   if (!a || !b || isSpecialLanguage(a) || isSpecialLanguage(b)) return true;
   const la = a.toLowerCase();
   const lb = b.toLowerCase();

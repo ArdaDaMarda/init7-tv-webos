@@ -42,13 +42,14 @@ HLS, `/udp` and `/info` for multicast. Nothing falls back from one to the other
   line under the spinner (`status-text.js`) names the cause (IGMP, a channel without picture or sound, relay service,
   repeated HLS failures) and points to
   **Prefer multicast** where the other transport exists. `App.startLog` records the timing of every start.
-- **Audio** (`player.js`, `tracks.js`): another track always reloads through the relay by track index (`/hls?track=<n>`
-  or `/udp/<group>:<port>?track=<n>`). After two failed starts the player falls back to the default track. `/info`
-  (multicast) or `/hlsinfo` (HLS delivery) feeds display metadata (video codec, broadcaster labels, audio-description
-  skip), cached 30 min per source.
+- **Audio** (`player.js`, `tracks.js`, `audio-memory.js`): another track always reloads through the relay by track index (`/hls?track=<n>`
+  or `/udp/<group>:<port>?track=<n>`). After two failed starts the player falls back to the default track. The
+  chosen track is stored per channel and used from the first load on the next visit
+  ([audio memory](DECISIONS.md#audio-memory)). `/info` (multicast) or `/hlsinfo` (HLS delivery) feeds the track list and
+  display metadata (video codec, broadcaster labels), cached 30 min per source.
 - **UI:** each overlay (`banner`, `chlist`, `guide`, `menu`) has `show/hide/visible/onKey`; `main.js` routes keys and
   overlays call `actions.*` so modules have no cycles. `chlist.js` virtualizes rows; `guide.js` adds a filter/day
-  toolbar and resizes `<video>` for picture-in-picture (`body.guide-open`); `menu.js` holds the audio and stream-info
+  toolbar, a details window (`programme.js`, shared with the banner) and resizes `<video>` for picture-in-picture (`body.guide-open`); `menu.js` holds the audio and stream-info
   submenus. Stream info stays open until BACK, 5 min without a key or the app going to the background, and asks
   `/measure` or `/hlsmeasure` (`player.measure()`) on opening and then every 1 s on multicast (5 s on HLS) for the size, scan and
   frame rate ("1920×1080i50"), on multicast the video bitrate, and the playing track's audio frames

@@ -27,9 +27,9 @@ measured video bitrate.*
 - **Full HD (1080p HEVC)** for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2
 - **Fast channel changes:** ~1.3 – 1.8 s on the 102 HLS channels, ~2 – 3.5 s on most multicast channels (up to ~6.5 s on
   some ARD/ZDF channels, [up to ~9 s](docs/DECISIONS.md#multicast-rejoin) when you return to one within ~12 s)
-- **Programme guide** with now/next banner, programme details, live picture-in-picture, channel filters and day jump
+- **Programme guide** with now/next banner, programme details, live picture-in-picture, channel filters, 20:15 and day jump
 - **Channel list** with logos, what's on now, favourites and filters (All / ★ / DE / FR / IT / EN / World)
-- **Audio tracks** with the broadcaster's labels, switched in A/V sync in ~1 – 2.6 s
+- **Audio tracks** with the broadcaster's labels, switched in A/V sync in ~1 – 2.6 s and remembered per channel
 - **HLS or multicast, your choice:** **Prefer multicast** in the ▶ menu plays every channel as broadcast, closer to live
   and with [all audio labels](docs/API.md#hls-pmt), but starts slower and needs IGMP on your network
 - **Stream info** with what the stream really carries, e.g. "1920×1080i50 · H.264 · 9.0 Mbit/s" (live bitrate on
@@ -83,9 +83,9 @@ This is free: you need an LG account and LG's "Developer Mode" app from the LG C
 
 #### Keep Developer Mode alive
 
-Apps installed this way stay installed only while the Developer Mode **session** is active. The Developer Mode app on
-the TV shows the remaining time. **Press "Extend" there before it runs out.** A calendar reminder helps. If the session
-expires, the TV removes the app and its favourites; re-enable Developer Mode and install again.
+The app stays installed only while the Developer Mode **session** is active. Before it runs out, press **Extend** in the
+Developer Mode app on the TV (it shows the remaining time) or **Renew session** in webOS Dev Manager. If it expires, the
+TV removes the app with its favourites and remembered audio tracks; enable Developer Mode and install again.
 
 ## Remote control
 
@@ -97,12 +97,12 @@ be used: on webOS 25/26 the TV catches it and opens its own guide, so the app's 
 
 | Button | Live TV | Channel list | Programme guide |
 |---|---|---|---|
-| ▲ ▼ · CH ∧∨ · wheel | Switch channel | Move (CH = page) | Channel (▲ at top = filters & day · CH = page) |
-| OK | Channel list | Watch · **hold = favourite** | Watch (if on now) |
+| ▲ ▼ · CH ∧∨ · wheel | Switch channel | Move (CH = page) | Channel (CH = page) |
+| OK | Channel list | Watch · **hold = favourite** | Watch · full details if it starts later |
 | ◀ | Programme guide | Previous filter | Earlier programme |
 | ▶ | Options: audio · favourite · previous · details · guide · prefer multicast · reload · stream info | Next filter | Later programme |
 | 123 → digits (→ OK) | Channel by number (`0` = previous channel); OK switches immediately | | |
-| BACK | Hide banner · press twice to exit | Close | Back to Now · press again to close |
+| BACK | Hide banner · press twice to exit | Close | Filters, Now, 20:15, +1 day · press again to close |
 
 Remotes with colour buttons: red = favourite, green = audio, blue = guide; INFO = programme details.
 The pointer works as well: click rows, guide cells, or the picture.
@@ -132,28 +132,25 @@ sends them, even where they are wrong. More in [Decisions & findings](docs/DECIS
 
 ## Documentation
 
-- [Decisions & findings](docs/DECISIONS.md): the LG player's limits, the relay and its tricks
+- [Decisions & findings](docs/DECISIONS.md): why the app works the way it does, with measurements
 - [Architecture](docs/ARCHITECTURE.md): modules and relay endpoints
 - [Init7 API notes](docs/API.md): the endpoints the app uses
-- [Roadmap](docs/ROADMAP.md): ideas
-- [Contributing](CONTRIBUTING.md): building, deploying, debugging
+- [Contributing](CONTRIBUTING.md): building, debugging, releasing
+- [Changelog](CHANGELOG.md)
 
 ## Deutsch (Kurzübersicht)
 
-**Inoffizielle Open-Source-App für Init7 TV7 auf LG webOS Fernsehern** (z. B. LG OLED C2 / G5 / G6 mit webOS 26):
+**Inoffizielle Open-Source-App für Init7 TV7 auf LG webOS Fernsehern**, ohne Apple TV, Google TV oder externe Box:
 
-- **Alle 242 TV7-Sender** (102 HLS-Sender + 140 reine Multicast-Sender wie ZDFneo, Phoenix, DMAX, Servus TV) direkt
-  auf dem LG TV über ein kleines lokales Relay — ohne Apple TV, Google TV oder externe Box.
+- **Alle 242 TV7-Sender**, auch die 140 reinen Multicast-Sender wie ZDFneo, Phoenix, DMAX oder Servus TV.
 - **Full HD (1080p HEVC)** für SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 und RSI LA 2.
-- **EPG / Programmführer** mit Live-Bild-in-Bild, Favoriten, Sprachfiltern und lippensynchroner Tonspur-Auswahl
-  (inkl. Dolby Digital, Audiodeskription, Klare Sprache).
-- **HLS oder Multicast nach Wahl:** Mit **Prefer multicast** im ▶-Menü laufen auch die HLS-Sender über Multicast:
-  näher am Live-Signal und mit allen Tonspur-Bezeichnungen, dafür etwas langsamer beim Senderwechsel.
-- **Installation:** Kostenlos über den LG **Developer Mode** (`.ipk` aus den [Releases](../../releases)) oder auf
-  gerooteten LG TVs direkt am Fernseher: im Homebrew Channel unter Einstellungen (Zahnrad) → **Add repository** die
-  Adresse `https://ardadamarda.github.io/init7-tv-webos/apps.json` eintragen, dann **TV for Init7** öffnen und
-  **Install** drücken. Funktioniert ausschliesslich an einem Init7-Internetanschluss (ohne Login,
-  ohne DRM).
+- **Programmführer** mit Live-Bild, Favoriten und Sprachfiltern.
+- **Tonspuren** lippensynchron umschaltbar (Dolby Digital, Audiodeskription, Klare Sprache) und pro Sender gemerkt.
+- **HLS oder Multicast nach Wahl** mit **Prefer multicast** im ▶-Menü: Multicast ist näher am Live-Signal und zeigt alle
+  Tonspur-Bezeichnungen, schaltet dafür etwas langsamer um.
+
+**Installation:** kostenlos über den LG [Developer Mode](#developer-mode) oder auf gerooteten TVs über den
+[Homebrew Channel](#homebrew-channel-rooted-tvs). Die App funktioniert nur an einem Init7-Internetanschluss.
 
 ## License
 

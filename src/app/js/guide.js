@@ -4,6 +4,7 @@ import { CHANNEL_TABS, channels, filterChannels } from './channels.js';
 import { creditsText, metaParts } from './details.js';
 import { epg } from './epg.js';
 import { player } from './player.js';
+import { detailsHtml, fitDescription } from './programme.js';
 import { KEY as K, day, esc, hhmm, logoHtml } from './util.js';
 
 const root = document.getElementById('guide');
@@ -11,13 +12,16 @@ const SLOT = 30 * 60000;
 const SPAN = 5 * SLOT; // visible time window
 const AHEAD = 3 * 24 * 3600000; // how far ahead the guide can scroll
 const ROWS = 7;
+const HIDE_MS = 5 * 60000; // the guide closes after this long without a key or the pointer
 const LINE_W = 1472; // timeline width in px (1792 grid - 320 channel column)
 
 const BAR = [
   ...CHANNEL_TABS.map((t) => ({ kind: 'tab', key: t.key, label: t.label })),
   { kind: 'action', key: 'now', label: 'Now' },
+  { kind: 'action', key: 'prime', label: '20:15' },
   { kind: 'action', key: 'nextday', label: '+1 day' },
 ];
+const PRIME_IDX = BAR.findIndex((b) => b.key === 'prime');
 
 let tab = 'all';
 let savedTab = 'all';
@@ -30,6 +34,7 @@ let cursor = 0; // time the focus is anchored to
 let viewStart = 0;
 let gridTop = -1; // rows and hours the grid DOM was built for (renderFocus)
 let gridView = -1;
+let timer = 0;
 
 root.innerHTML = `
   <div class="g-backdrop"></div>
@@ -38,11 +43,14 @@ root.innerHTML = `
     <div class="g-toolbar"></div>
     <div class="g-grid"></div>
     <div class="hints g-hints"></div>
-  </div>`;
+  </div>
+  <div class="g-detail hidden"><div class="g-panel"></div></div>`;
 const info = root.querySelector('.g-info');
 const toolbar = root.querySelector('.g-toolbar');
 const grid = root.querySelector('.g-grid');
 const hints = root.querySelector('.g-hints');
+const detail = root.querySelector('.g-detail'); // full details of a programme that starts later
+const panel = detail.querySelector('.g-panel');
 
 const floorSlot = (t) => Math.floor(t / SLOT) * SLOT;
 const minView = () => floorSlot(Date.now()) - SLOT;
@@ -50,10 +58,19 @@ const maxTime = () => Date.now() + AHEAD;
 const isAtNow = () => viewStart === floorSlot(Date.now());
 const focused = () => (list[row] ? epg.at(list[row].id, cursor) : null);
 
-export function programmeNotice(p, now = Date.now()) {
-  if (!p || (p.start <= now && now < p.stop)) return null;
-  if (p.stop <= now) return `“${p.title}” ended at ${hhmm(p.stop)}`;
-  return `“${p.title}” starts ${day(p.start)} at ${hhmm(p.start)}`;
+// What OK does on programme `p` (null: no programme information).
+export function okAction(p, now = Date.now()) {
+  if (p && p.start > now) return 'details';
+  return p && p.stop <= now ? 'ended' : 'watch';
+}
+
+// 20:15 on the day of `from`, or on the next evening when that has begun already or is `from` itself, so repeated
+// jumps step through the evenings. By calendar day: 24 h later is another time when the clocks change.
+export function primeTime(from, now = Date.now()) {
+  const d = new Date(from);
+  d.setHours(20, 15, 0, 0);
+  while (d.getTime() <= now || d.getTime() === from) d.setDate(d.getDate() + 1);
+  return d.getTime();
 }
 
 // Position of the active filter in the bar.
@@ -83,18 +100,21 @@ function renderToolbar() {
 }
 
 function renderHints() {
-  const backLabel = isAtNow() ? 'Close' : 'Now';
+  const ok = { watch: 'Watch', details: 'Details' }[okAction(focused())]; // nothing to do on an ended programme
   hints.innerHTML = inBar
     ? `<span><i class="key">OK</i>Select</span>
        <span><i class="key">◀▶</i>Choose</span>
        ${list.length ? '<span><i class="key">▼</i>Grid</span>' : ''}
-       <span><i class="key">BACK</i>${backLabel}</span>`
-    : `<span><i class="key">OK</i>Watch</span>
+       <span><i class="key">BACK</i>Close</span>`
+    : `${ok ? `<span><i class="key">OK</i>${ok}</span>` : ''}
        <span><i class="key">◀▶</i>Time</span>
-       <span><i class="key">▲▼</i>Channel · Filters</span>
+       <span><i class="key">▲▼</i>Channel</span>
        <span><i class="key">CH ∧∨</i>Page</span>
-       <span><i class="key">BACK</i>${backLabel}</span>`;
+       <span><i class="key">BACK</i>Filters · 20:15</span>`;
 }
+
+// "120 · Name ★" above the programme details.
+const channelTitle = (ch) => `${ch.num} · ${esc(ch.name)}${channels.isFav(ch.id) ? ' <span class="fav">★</span>' : ''}`;
 
 function renderInfo() {
   const ch = list[row];
@@ -105,7 +125,7 @@ function renderInfo() {
   }
   if (!p) {
     info.innerHTML = `
-      <div class="g-ch">${ch.num} · ${esc(ch.name)}</div>
+      <div class="g-ch">${channelTitle(ch)}</div>
       <div class="g-title dim">${epg.loading(cursor) ? 'Loading programme guide…' : 'No programme information'}</div>`;
     return;
   }
@@ -113,7 +133,7 @@ function renderInfo() {
   const meta = [day(p.start), `${hhmm(p.start)} – ${hhmm(p.stop)}`].concat(metaParts(p));
   const credits = creditsText(p.credits);
   info.innerHTML = `
-    <div class="g-ch">${ch.num} · ${esc(ch.name)}${live ? ' <span class="live">LIVE</span>' : ''}</div>
+    <div class="g-ch">${channelTitle(ch)}${live ? ' <span class="live">LIVE</span>' : ''}</div>
     <div class="g-title">${esc(p.title)}</div>
     <div class="g-meta">${esc(meta.join(' · '))}</div>
     ${p.sub ? `<div class="g-sub">${esc(p.sub)}</div>` : ''}
@@ -152,7 +172,7 @@ function renderGrid() {
     html += `
       <div class="g-row${rowFocused ? ' active' : ''}" data-r="${r}">
         <div class="g-chan">
-          <span class="num">${ch.num}</span>
+          ${channels.isFav(ch.id) ? `<span class="num fav">${ch.num}<i>★</i></span>` : `<span class="num">${ch.num}</span>`}
           ${logoHtml(ch)}
           <span class="name">${esc(ch.name)}</span>
         </div>
@@ -286,8 +306,18 @@ function jumpToNow() {
   jumpTo(Date.now());
 }
 
+const limitToast = () => actions.toast('The guide shows 3 days ahead');
+
 function jumpToNextDay() {
-  jumpTo(Math.min(cursor + 24 * 3600000, maxTime()));
+  const t = cursor + 24 * 3600000;
+  if (t > maxTime()) limitToast();
+  jumpTo(Math.min(t, maxTime()));
+}
+
+function jumpToPrime() {
+  const t = primeTime(cursor);
+  if (t > maxTime()) limitToast();
+  else jumpTo(t);
 }
 
 // Moves up by `rows`, from the first row into the bar.
@@ -311,28 +341,63 @@ function activateBar(idx) {
     render();
   } else if (item.key === 'now') {
     jumpToNow();
+  } else if (item.key === 'prime') {
+    jumpToPrime();
   } else if (item.key === 'nextday') {
     jumpToNextDay();
   }
 }
 
+// No badges, clock, progress or next programme here: they describe what is on now.
+function showDetail(ch, p) {
+  panel.innerHTML = `
+    <div class="b-head">
+      ${logoHtml(ch, 'div')}
+      <div class="b-chan"><span class="b-num">${ch.num}</span><span class="b-name">${esc(ch.name)}</span>${channels.isFav(ch.id) ? '<span class="fav">★</span>' : ''}</div>
+    </div>
+    <div class="b-now">
+      <div class="b-time">${day(p.start)} · ${hhmm(p.start)} – ${hhmm(p.stop)}</div>
+      <div class="b-title">${esc(p.title)}</div>
+      ${p.sub ? `<div class="b-sub">${esc(p.sub)}</div>` : ''}
+      ${detailsHtml(p)}
+    </div>
+    <div class="hints"><span><i class="key">BACK</i>Close</span></div>`;
+  detail.classList.remove('hidden');
+  fitDescription(panel);
+}
+
+const detailVisible = () => !detail.classList.contains('hidden');
+const hideDetail = () => detail.classList.add('hidden');
+
 function hide() {
+  clearTimeout(timer);
+  hideDetail();
   root.classList.add('hidden');
   document.body.classList.remove('guide-open');
+}
+
+function armTimer() {
+  clearTimeout(timer);
+  timer = setTimeout(hide, HIDE_MS);
 }
 
 function activate(r, t) {
   const ch = list[r];
   if (!ch) return;
   const p = epg.at(ch.id, t);
-  const notice = programmeNotice(p);
-  if (!notice) {
+  const action = okAction(p);
+  if (action === 'details') {
+    showDetail(ch, p);
+  } else if (action === 'ended') {
+    actions.toast(`“${p.title}” ended at ${hhmm(p.stop)}`);
+  } else {
     hide();
     actions.tune(ch, { favMode: tab === 'fav' });
-  } else {
-    actions.toast(notice);
   }
 }
+
+root.addEventListener('mousemove', armTimer);
+detail.addEventListener('click', hideDetail);
 
 toolbar.addEventListener('click', (e) => {
   const pill = e.target.closest('.g-pill');
@@ -423,6 +488,7 @@ export const guide = {
     viewStart = floorSlot(cursor);
     document.body.classList.add('guide-open');
     root.classList.remove('hidden');
+    armTimer();
     render();
   },
   hide,
@@ -436,6 +502,11 @@ export const guide = {
     }
   },
   onKey(k) {
+    armTimer();
+    if (detailVisible()) {
+      if (k === K.BACK || k === K.OK) hideDetail();
+      return true; // the guide behind it stays where it is
+    }
     switch (k) {
       case K.YELLOW:
         jumpToNow();
@@ -443,9 +514,18 @@ export const guide = {
       case K.GREEN:
         jumpToNextDay();
         return true;
+      case K.BACK:
+        // From any channel straight to the bar (the grid keeps its place, ▼ returns to it); from there it closes.
+        if (inBar) {
+          hide();
+        } else {
+          inBar = true;
+          barIdx = PRIME_IDX;
+          renderFocus();
+        }
+        return true;
       case K.GUIDE:
       case K.BLUE:
-      case K.BACK:
         // First press returns to "now"; pressing again while there closes the guide.
         if (!isAtNow()) jumpToNow();
         else hide();

@@ -89,6 +89,7 @@ function mainItems() {
   const list = [
     {
       html: `Audio: ${a ? esc(a.label.name) : '–'}${a && a.total > 1 ? ` <span class="m-sub">(${a.index}/${a.total})</span>` : ''} <span class="m-more">›</span>`,
+      opens: true,
       act() {
         if (!a || a.total < 2) {
           actions.toast('No other audio tracks');
@@ -135,7 +136,7 @@ function mainItems() {
         actions.toast('Reloading stream…');
       },
     },
-    { html: 'Stream info <span class="m-more">›</span>', act: () => setMode('info') },
+    { html: 'Stream info <span class="m-more">›</span>', opens: true, act: () => setMode('info') },
   );
   return list;
 }
@@ -312,8 +313,11 @@ export const menu = {
         }
         break;
       case K.OK:
+        activate(focus);
+        break;
+      // Only into a submenu (›): one ▶ too many must not reload the stream or change the delivery.
       case K.RIGHT:
-        if (items.length) activate(focus);
+        if (items[focus] && items[focus].opens) activate(focus);
         break;
       case K.LEFT:
       case K.BACK:

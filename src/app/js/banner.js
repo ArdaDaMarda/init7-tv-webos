@@ -1,15 +1,18 @@
-// Channel info banner: logo, now/next, progress. Expanded mode adds the description.
+// Channel info banner: logo, now/next, progress. Expanded mode (Programme details) adds the full
+// description.
 import { actions } from './actions.js';
 import { channels } from './channels.js';
-import { creditsText, metaParts } from './details.js';
 import { epg } from './epg.js';
 import { player } from './player.js';
+import { detailsHtml, fitDescription } from './programme.js';
 import { esc, hhmm, logoHtml, progress } from './util.js';
 
 const root = document.getElementById('banner');
 let channel = null;
 let expanded = false;
 let timer = 0;
+const SHOW_MS = 6000;
+const EXPANDED_MS = 2 * 60000; // time to read a long description (up to ~430 words)
 
 // Badges share one tier scale, so the colours read like a tier list: S (violet) FHD and HEVC, A (green) HD and
 // H.264, B (gray) SD and MPEG-2. 4K is never sent; it would count as S.
@@ -46,17 +49,13 @@ function render() {
   const fav = channels.isFav(channel.id) ? '<span class="fav">★</span>' : '';
   const video = videoBadges(channel);
   const favList = actions.isFavMode() ? '<span class="b-badge favmode">★ List</span>' : '';
-  const meta = expanded && now ? metaParts(now).join(' · ') : '';
-  const credits = expanded && now ? creditsText(now.credits) : '';
   const nowHtml = now
     ? `<div class="b-now">
         <div class="b-time">${hhmm(now.start)} – ${hhmm(now.stop)}</div>
         <div class="b-title">${esc(now.title)}</div>
         ${now.sub ? `<div class="b-sub">${esc(now.sub)}</div>` : ''}
         <div class="progress"><div style="width:${progress(now).toFixed(1)}%"></div></div>
-        ${meta ? `<div class="b-meta">${esc(meta)}</div>` : ''}
-        ${credits ? `<div class="b-credits">${esc(credits)}</div>` : ''}
-        ${expanded && now.desc ? `<div class="b-desc">${esc(now.desc)}</div>` : ''}
+        ${expanded ? detailsHtml(now) : ''}
       </div>`
     : `<div class="b-now"><div class="b-title dim">${epg.loading() ? 'Loading programme guide…' : 'No programme information'}</div></div>`;
 
@@ -73,7 +72,9 @@ function render() {
       <span><i class="key">▲▼</i>Switch</span>
       <span><i class="key">◀</i>TV guide</span>
       <span><i class="key">▶</i>Options</span>
+      ${expanded ? '<span><i class="key">BACK</i>Close</span>' : ''}
     </div>`;
+  if (expanded) fitDescription(root);
 }
 
 function hide() {
@@ -85,10 +86,10 @@ function hide() {
 function show(ch, opts = {}) {
   channel = ch || channel;
   expanded = !!opts.expanded;
+  root.classList.remove('hidden'); // first: render() measures the description
   render();
-  root.classList.remove('hidden');
   clearTimeout(timer);
-  timer = setTimeout(hide, expanded ? 15000 : 6000);
+  timer = setTimeout(hide, expanded ? EXPANDED_MS : SHOW_MS);
 }
 
 const visible = () => !root.classList.contains('hidden');

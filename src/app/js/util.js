@@ -32,8 +32,12 @@ export function hhmm(ms) {
   return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// "Tue 22.12.": English like the rest of the app, with the Swiss date order.
 export function day(ms) {
-  return new Date(ms).toLocaleDateString('de-CH', { weekday: 'short', day: '2-digit', month: '2-digit' });
+  const d = new Date(ms);
+  return `${WEEKDAYS[d.getDay()]} ${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.`;
 }
 
 export function progress(p, t = Date.now()) {

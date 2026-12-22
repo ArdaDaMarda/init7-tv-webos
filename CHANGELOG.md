@@ -5,6 +5,46 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **20:15** in the programme guide's toolbar: jumps to the evening of the day shown, or to the next one if it has begun.
+  Pressing it again steps through the evenings.
+- The programme guide marks favourites: a gold channel number with a ★ below it, and a ★ in the title.
+- In the programme guide, OK on a programme that starts later opens its details with the full description, instead of only
+  saying when it starts.
+- The audio track you choose is remembered for that channel, also after closing the app: the next visit starts directly
+  on it. Choosing the default track clears it. Over HLS such a channel plays ~12 – 18 s behind live from the start, as
+  after switching by hand.
+
+### Changed
+
+- Programme details show the whole description instead of its first four lines, and stay open for 2 min instead of 15 s.
+- In the programme guide, BACK jumps from any channel straight to the toolbar, on 20:15, and closes the guide from there;
+  ▼ returns to the same channel. It no longer returns to Now first; **Now** is next to 20:15.
+- Channels whose first track is audio description (`NAR`, e.g. Channel 4) now start on it like any other default track,
+  instead of loading a second time to skip it. Choose the main track once and it is remembered.
+- The hint to check the router's IGMP settings comes after 11 s instead of 6 s once multicast has played since the app
+  started: returning to a channel can take up to ~9 s although IGMP works.
+- The channel list closes after 1 min without a key, the programme guide after 5 min. They used to stay on the screen until
+  closed by hand.
+- In the ▶ menu, ▶ only opens the rows with a ›. It no longer works like OK on the others, where one press too many could
+  reload the stream or switch **Prefer multicast**.
+- Clicking the small picture closes the programme guide, as it does the channel list and the ▶ menu.
+- Choosing the channel you are already watching, in the channel list, in the guide or by number, shows its banner without
+  interrupting it. A channel that is stuck or reconnecting still starts anew, and so does ▶ → Reload stream.
+- Weekdays in the programme guide are in English like the rest of the app ("Tue 22.12.").
+
+### Fixed
+
+- Leaving the app while the relay was still starting, right after fast zapping or while a channel number was pending
+  could start a stream in the background. The channel now plays when you come back.
+- The channel list and the programme guide stayed open when the app went to the background: coming back showed the banner
+  behind the list, or a guide from hours ago.
+- A key pressed right after fast zapping now applies to the new channel at once. Before, the banner could turn up
+  behind the channel list, and a digit could get lost.
+- Hints: no "OK Watch" on programmes that have ended, "BACK Close" in Programme details, and **+1 day** says when the guide
+  ends, as 20:15 does.
+
 ## [1.6.0] - 2026-12-19
 
 ### Added

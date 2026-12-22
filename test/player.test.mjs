@@ -175,7 +175,7 @@ test('audio selection stays on the current channel across reload/resume and rese
   await settle();
   assert.equal(src(), filtered1);
 
-  // Tuning to a different channel always starts on that channel's default track (no cross-channel memory).
+  // Tuning to a different channel always starts on that channel's default track (the choice is per channel).
   player.play(ch2);
   assert.equal(src(), ch2.hls);
   video.audioTracks = [{ language: 'de' }, { language: 'fr' }];
@@ -365,7 +365,7 @@ test('streamInfo and onState report resolution, codec, delivery and retry counts
   assert.equal(retryEvents[1].detail.reason, 'error');
 });
 
-test('skips track 0 NAR audio description in favour of the main track, and notifies on metadata/runningMs', async () => {
+test('starts on track 0 even if it is audio description, and notifies on metadata/runningMs', async () => {
   const { player } = await import('../src/app/js/player.js');
   infoResponse = () => ({ audio: null });
   let trackNotices = 0;
@@ -377,8 +377,8 @@ test('skips track 0 NAR audio description in favour of the main track, and notif
   video.currentTime = 5;
   fire('playing');
   await settle();
-  assert.equal(src(), 'http://127.0.0.1:8077/hls?track=1&url=' + encodeURIComponent(ch4.hls));
-  fire('playing'); // starts the filtered relay stream (sets playingMs and runBase)
+  assert.equal(src(), ch4.hls);
+  assert.equal(player.audioInfo().index, 1);
 
   const before = trackNotices;
   fire('loadedmetadata');
@@ -642,7 +642,7 @@ test('multicast with tables but no picture or sound for 6 s reports no-av and ke
   }
 });
 
-test('multicast-only channel with 0 UDP packets after 6 s reports no-multicast and keeps it across retries', async (t) => {
+test('once multicast has worked, 0 UDP packets report no-multicast only after 11 s, kept across retries', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const { player } = await import('../src/app/js/player.js');
   const states = [];
@@ -657,8 +657,16 @@ test('multicast-only channel with 0 UDP packets after 6 s reports no-multicast a
   await settle();
   assert.equal(src(), 'http://127.0.0.1:8077/udp/233.50.230.17:5000');
 
-  // After 6 s with 0 UDP packets, player emits 'no-multicast'.
+  // Multicast has played in the tests before, so IGMP works: a slow return gets 5 s more before the hint.
   t.mock.timers.tick(6000);
+  await settle();
+  await settle();
+  assert.ok(!states.some((x) => x.s === 'no-multicast'));
+  t.mock.timers.tick(4999);
+  await settle();
+  await settle();
+  assert.ok(!states.some((x) => x.s === 'no-multicast'));
+  t.mock.timers.tick(1);
   await settle();
   await settle();
   assert.equal(states[states.length - 1].s, 'no-multicast');
@@ -754,4 +762,200 @@ test('measure asks the transport that plays for the video and the playing trackâ
   } finally {
     player.setPreferMulticast(false);
   }
+});
+
+// One channel per transport: starting directly on the remembered track, with the relay's info as the only source of
+// the full track list.
+const twoTracks = (second = 'fra') => ({
+  video: { pid: 1, codec: 'H.264' },
+  audio: [
+    { pid: 2, codec: 'MP2', lang: 'deu', purpose: null, channels: null },
+    { pid: 3, codec: 'MP2', lang: second, purpose: null, channels: null },
+  ],
+});
+const elsewhere = { id: '233.50.230.99:5000', hls: 'https://api.tv.init7.net/ch99/index.m3u8' };
+
+for (const [name, ch, plain, filtered] of [
+  [
+    'HLS',
+    { id: '233.50.230.70:5000', hls: 'https://api.tv.init7.net/ch70/index.m3u8' },
+    'https://api.tv.init7.net/ch70/index.m3u8',
+    'http://127.0.0.1:8077/hls?track=1&url=' + encodeURIComponent('https://api.tv.init7.net/ch70/index.m3u8'),
+  ],
+  [
+    'multicast',
+    { id: '233.50.230.71:5000', hls: null },
+    'http://127.0.0.1:8077/udp/233.50.230.71:5000',
+    'http://127.0.0.1:8077/udp/233.50.230.71:5000?track=1',
+  ],
+]) {
+  test(`${name}: a channel starts on the track last chosen there, until the default is chosen again`, async () => {
+    const { player } = await import('../src/app/js/player.js');
+    const { recallTrack } = await import('../src/app/js/audio-memory.js');
+    infoResponse = () => twoTracks();
+    player.play(ch);
+    await settle();
+    assert.equal(src(), plain);
+    video.audioTracks = [{ language: 'de' }, { language: 'fr' }];
+    fire('playing');
+    await settle();
+    player.selectAudio(1);
+    await settle();
+    assert.equal(recallTrack(ch.id).track, 1);
+
+    // Away and back: one load, straight to the chosen track, and the menu still lists both.
+    player.play(elsewhere);
+    player.play(ch);
+    await settle();
+    assert.equal(src(), filtered);
+    video.audioTracks = [{ language: 'fr' }];
+    fire('playing');
+    await settle();
+    assert.equal(src(), filtered);
+    const last = player.startLog[player.startLog.length - 1];
+    assert.deepEqual([last.kind, last.url], ['tune', filtered]); // no second start
+    assert.equal(player.audioTracks().length, 2);
+    assert.equal(player.audioInfo().index, 2);
+
+    // The default track clears the choice.
+    player.selectAudio(0);
+    await settle();
+    assert.equal(recallTrack(ch.id), null);
+    player.play(elsewhere);
+    player.play(ch);
+    await settle();
+    assert.equal(src(), plain);
+  });
+}
+
+test('a remembered track whose language changed plays the default, and stays remembered', async () => {
+  const { actions } = await import('../src/app/js/actions.js');
+  const { player } = await import('../src/app/js/player.js');
+  const { recallTrack, rememberTrack } = await import('../src/app/js/audio-memory.js');
+  const toasts = [];
+  actions.toast = (msg) => toasts.push(msg);
+  infoResponse = () => twoTracks('ita');
+  const ch = { id: '233.50.230.72:5000', hls: null };
+  const plain = 'http://127.0.0.1:8077/udp/233.50.230.72:5000';
+  rememberTrack(ch.id, 1, 'fra');
+
+  // The track list is unknown (as after an app start): it is checked once the stream plays.
+  player.play(ch);
+  await settle();
+  assert.equal(src(), plain + '?track=1');
+  fire('playing');
+  await settle();
+  await settle();
+  assert.equal(src(), plain);
+  assert.deepEqual(toasts, ['Audio track not available, playing the default track']);
+  assert.deepEqual(recallTrack(ch.id), { track: 1, lang: 'fra' });
+
+  // Now it is known: the next visit goes to the default at once.
+  player.play(elsewhere);
+  player.play(ch);
+  await settle();
+  assert.equal(src(), plain);
+  assert.equal(toasts.length, 1);
+});
+
+test('a remembered track that fails twice plays the default; choosing the default then forgets it', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const { player } = await import('../src/app/js/player.js');
+  const { recallTrack, rememberTrack } = await import('../src/app/js/audio-memory.js');
+  infoResponse = () => ({ audio: null });
+  const ch = { id: '233.50.230.73:5000', hls: null };
+  const plain = 'http://127.0.0.1:8077/udp/233.50.230.73:5000';
+  rememberTrack(ch.id, 1, 'fra');
+  player.play(ch);
+  await settle();
+  fire('error');
+  t.mock.timers.tick(1000);
+  await settle();
+  assert.equal(src(), plain + '?track=1');
+  fire('error');
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.equal(src(), plain);
+  video.audioTracks = [{ language: 'de' }, { language: 'fr' }];
+  fire('playing');
+  await settle();
+  assert.equal(src(), plain);
+  assert.equal(recallTrack(ch.id).track, 1);
+
+  // Coming back from the background tries the track again.
+  player.suspend();
+  player.resume();
+  await settle();
+  assert.equal(src(), plain + '?track=1');
+  player.selectAudio(0);
+  await settle();
+  assert.equal(recallTrack(ch.id), null);
+});
+
+test('nothing starts a stream in the background; resuming plays the channel chosen last', async () => {
+  const { player } = await import('../src/app/js/player.js');
+  infoResponse = () => ({ audio: null });
+  const a = { id: '233.50.230.74:5000', hls: null };
+  const b = { id: '233.50.230.75:5000', hls: 'https://api.tv.init7.net/ch75/index.m3u8' };
+
+  // Suspended before the relay's answer is handled.
+  player.play(a);
+  player.suspend();
+  await settle();
+  assert.equal(src(), null);
+
+  // A pending zap or channel number tunes while hidden; a late error doesn't start a retry either.
+  player.play(b);
+  fire('error');
+  await settle();
+  assert.equal(src(), null);
+  assert.equal(player.current(), b);
+  assert.equal(player.streamInfo().retries, 0);
+
+  player.resume();
+  assert.equal(src(), b.hls);
+});
+
+test('isPlaying: only the same channel and streams, with a picture that moves', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'] });
+  const { player } = await import('../src/app/js/player.js?playing');
+  infoResponse = () => ({ audio: null });
+  const ch = { id: '233.50.230.76:5000', hls: 'https://api.tv.init7.net/ch76/index.m3u8' };
+  const start = () => {
+    fire('playing');
+    video.currentTime += 1;
+    fire('timeupdate');
+  };
+  assert.equal(player.isPlaying(ch), false);
+  player.play(ch);
+  assert.equal(player.isPlaying(ch), false, 'loading');
+  fire('playing');
+  assert.equal(player.isPlaying(ch), false, 'only the first frame');
+  video.currentTime += 1;
+  fire('timeupdate');
+  assert.equal(player.isPlaying(ch), true);
+  assert.equal(player.isPlaying({ ...ch }), true, 'a fresh lineup entry');
+  assert.equal(player.isPlaying({ ...ch, hls: 'https://api.tv.init7.net/new/index.m3u8' }), false, 'new address');
+  assert.equal(player.isPlaying({ ...ch, id: '233.50.230.77:5000' }), false, 'another channel');
+
+  // The clock stops: noticed by the watchdog's next look.
+  t.mock.timers.tick(3000);
+  assert.equal(player.isPlaying(ch), true);
+  t.mock.timers.tick(3000);
+  assert.equal(player.isPlaying(ch), false, 'stuck');
+  video.currentTime += 1;
+  t.mock.timers.tick(3000);
+  assert.equal(player.isPlaying(ch), true, 'moves again');
+
+  fire('error');
+  assert.equal(player.isPlaying(ch), false, 'waiting for the retry');
+  t.mock.timers.tick(1000);
+  assert.equal(player.isPlaying(ch), false, 'retry loading');
+  start();
+  assert.equal(player.isPlaying(ch), true);
+  player.reload();
+  assert.equal(player.isPlaying(ch), false, 'reload by hand still reloads');
+  start();
+  player.suspend();
+  assert.equal(player.isPlaying(ch), false, 'in the background');
 });
