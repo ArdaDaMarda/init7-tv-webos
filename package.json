@@ -1,6 +1,6 @@
 {
   "name": "init7-tv-webos",
-  "version": "1.6.3",
+  "version": "1.7.0",
   "description": "Unofficial LG webOS TV app for Init7 TV7: all channels incl. multicast, fast switching, programme guide",
   "homepage": "https://github.com/ArdaDaMarda/init7-tv-webos",
   "license": "MIT",

@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-23
+
 ### Added
 
 - **20:15** in the programme guide's toolbar: jumps to the evening of the day shown, or to the next one if it has begun.
