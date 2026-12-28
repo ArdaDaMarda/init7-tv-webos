@@ -11,7 +11,7 @@ Dates are 2026.
   Browser MSE players (hls.js) can't decode MPEG-2 or MP2, so every URL goes straight to the TV's native `<video>`.
 - **Lineup from the M3U.** The multicast address is the only key shared by the M3U, channel API and EPG, so it is the
   channel id everywhere. Init7's Full HD lists upgrade 7 SRG channels.
-- **Replay is not built.** It is a paid add-on and the test account has no entitlement; see [API notes](API.md#replay).
+- **Replay is not built.** Init7 shut it down on 30 November 2023; see [API notes](API.md#replay).
 
 ## <a name="audio-switching"></a>Audio switching: reload, never switch in the player
 
@@ -214,17 +214,40 @@ it isn't the relay; a Mac on the same Wi-Fi kept a channel for 300 s. The socket
 - **Not prevented, only recovered:** renewing the membership before the timeout is not built.
 - `/stats` counts `rejoins` per channel.
 
-## <a name="subtitles"></a>Subtitles: teletext is in sync, DVB subtitles are not
+## <a name="subtitles"></a>Subtitles: both types play in sync, but not next to each other
 
-**Not built yet.** Tested on BBC Two multicast (2026-12-17): the TV's player shows both, enabled from the app with
-`luna://com.webos.media/setSubtitleEnable` then `selectTrack { type: "text", index }` (`video.textTracks` stays
-empty). Teletext (page 888) is in sync with the picture; DVB subtitles run ~25 – 31 s late although both carry the same
-PTS, so the delay is the LG player's, and `setSubtitleSync` changed nothing.
+**Not built yet.** The TV's player shows teletext and DVB subtitles, switched on from the app with
+`luna://com.webos.media/setSubtitleEnable`, then `selectTrack { type: "text", index }` (`video.textTracks` stays
+empty). Measured on the G5 on 25 Dec 2026, TV screenshots against a recording of the same channel:
 
+| Channel | Announced subtitles | Teletext against the picture | DVB against the picture |
+|---|---|---|---|
+| E4 | both | +0.05 s | +12 to +43 s |
+| NDR | both | nothing shown | +23 to +30 s |
+| BBC Two | both | in sync (17 Dec, by eye) | +66 to +68 s (2 lines) |
+| ZDFneo | DVB only | – | +0.34 s |
+| France 2 | DVB only | – | +0.25 s |
+| Film 4 | DVB only | – | +0.26 s |
+| SRF zwei | teletext only | −0.21 s | – |
+| Rai 1 | teletext only, [wrong clock](SUBTITLES.md) | −0.7 s (3 lines) | – |
+
+- **DVB is late only where the PMT also announces teletext subtitles.** The player then holds back 15 DVB packets: on
+  E4 each of 16 lines appeared exactly when the 15th packet after it arrived, on NDR and BBC Two after 14 or 15. The
+  delay therefore depends on how much is said. The DVB page timeout has nothing to do with it (ZDFneo: 65 s, in sync).
+- **Fix, tested with a relay on a PC:** take the teletext stream out of the PMT and the stream. DVB was then +0.07 s
+  on E4 and +0.24 s on NDR; the same detour with teletext left in was late again. It is the same idea as for
+  [audio](#audio-switching): the player gets only the chosen track.
+- **NDR's teletext** (page 150, announced as type 5, hearing impaired) stayed empty as sent. It was in sync (−0.19 s)
+  once the relay announced only that page, as type 2, without DVB. Which of these changes did it is open, and so is
+  whether other type 5 channels are affected.
+- **Hidden teletext pages** ([list](SUBTITLES.md#hidden)): announcing ZDFneo's page 777 the same way showed only a
+  rolling page header. Not needed there, as DVB works.
 - **Check the screen, not the reply:** calls report success either way. As root,
-  `com.webos.service.capture/executeOneShot` with `GRAPHIC` captures only the subtitle plane.
-- **Plan:** multicast only (HLS drops both, [API](API.md#hls-pmt)); offer it where the PMT lists teletext subtitles
-  (descriptor `0x56`, type 2 or 5), which `/info` doesn't report yet. Re-apply after each reload (new `mediaId`).
+  `com.webos.service.capture/executeOneShot` captures the subtitles alone with `GRAPHIC`, and picture plus subtitles
+  with `DISPLAY`.
+- **Plan:** multicast only (HLS drops both, [API](API.md#hls-pmt)). Teletext where the PMT lists it (descriptor
+  `0x56`, type 2 or 5), else DVB (`0x59`), with the relay passing on only that track. `/info` reports neither yet.
+  Re-apply after each reload (new `mediaId`). What each channel sends is in [Subtitles](SUBTITLES.md).
 
 ## Relay tricks
 

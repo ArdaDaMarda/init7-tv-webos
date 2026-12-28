@@ -25,7 +25,6 @@ let toastTimer = 0;
 let spinnerTimer = 0;
 let numBuf = '';
 let numTimer = 0;
-let exitArmed = 0;
 const PRUNE_MS = 3600000;
 const LINEUP_MS = 6 * 3600000;
 const AUTH_RETRY_MS = 60000;
@@ -219,11 +218,9 @@ function liveKey(k) {
     }
     case K.BACK:
       if (banner.visible()) banner.hide();
-      else if (Date.now() - exitArmed < 2500) window.close();
-      else {
-        exitArmed = Date.now();
-        toast('Press BACK again to exit');
-      }
+      // The TV's own "exit the app?" popup (webOS 6+; webOS 5 opens Home instead), as webOSTV.js calls it.
+      else if (window.PalmSystem && window.PalmSystem.platformBack) window.PalmSystem.platformBack();
+      else window.close();
       break;
     default:
       return false;

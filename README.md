@@ -102,7 +102,7 @@ be used: on webOS 25/26 the TV catches it and opens its own guide, so the app's 
 | ◀ | Programme guide | Previous filter | Earlier programme |
 | ▶ | Options: audio · favourite · previous · details · guide · prefer multicast · reload · stream info | Next filter | Later programme |
 | 123 → digits (→ OK) | Channel by number (`0` = previous channel); OK switches immediately | | |
-| BACK | Hide banner · press twice to exit | Close | Filters, Now, 20:15, +1 day · press again to close |
+| BACK | Hide banner · press again for the TV's exit prompt | Close | Filters, Now, 20:15, +1 day · press again to close |
 
 Remotes with colour buttons: red = favourite, green = audio, blue = guide; INFO = programme details.
 The pointer works as well: click rows, guide cells, or the picture.

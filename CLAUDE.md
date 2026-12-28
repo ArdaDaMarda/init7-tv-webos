@@ -8,7 +8,7 @@ holds the reasons and measurements behind the rules below. [ARCHITECTURE](docs/A
 ## Commands
 
 ```sh
-npm run check     # lint + format check + unit tests (same as CI), run before every commit
+npm run check     # lint + format check + unit tests, run before every commit (CI also runs npm run package)
 npm test          # node --test, no TV needed
 npm run build     # bundle into build/
 npm run package   # build + dist/<appId>_<version>_all.ipk + dist/webosbrew.manifest.json
@@ -44,7 +44,7 @@ Call the webOS CLI as `npx ares-*` (local dev dependency), never globally.
 - **Channels start on track 0 unless the user chose another there** (`audio-memory.js`, kept across restarts); never skip
   or pick a track automatically ([audio-memory](docs/DECISIONS.md#audio-memory)).
 - **Delivery is the user's choice, never switched automatically** (**Prefer multicast**, `preferMulticast` in
-  `settings.js`; `selectStream` in `player-state.js`). Retries and the 12 s stall watchdog stay on the same transport;
+  `player.js`; `selectStream` in `player-state.js`). Retries and the 12 s stall watchdog stay on the same transport;
   messages (`status-text.js`) may point to the toggle but never flip it. Failures reset only after 10 s of playback
   (`STABLE_PLAY_S`), not at `playing` ([delivery-mode](docs/DECISIONS.md#delivery-mode)).
 - **Empty `<video>` (`attach(null)`) before every relay stream and for the full retry delay** (≥ 1 s), on HLS too:

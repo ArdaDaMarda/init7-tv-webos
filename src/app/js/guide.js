@@ -10,7 +10,8 @@ import { KEY as K, day, esc, hhmm, logoHtml } from './util.js';
 const root = document.getElementById('guide');
 const SLOT = 30 * 60000;
 const SPAN = 5 * SLOT; // visible time window
-const AHEAD = 3 * 24 * 3600000; // how far ahead the guide can scroll
+const AHEAD_DAYS = 6; // how far ahead the guide can scroll; Init7's data ends before day 7
+const AHEAD = AHEAD_DAYS * 24 * 3600000;
 const ROWS = 7;
 const HIDE_MS = 5 * 60000; // the guide closes after this long without a key or the pointer
 const LINE_W = 1472; // timeline width in px (1792 grid - 320 channel column)
@@ -306,7 +307,7 @@ function jumpToNow() {
   jumpTo(Date.now());
 }
 
-const limitToast = () => actions.toast('The guide shows 3 days ahead');
+const limitToast = () => actions.toast(`The guide shows ${AHEAD_DAYS} days ahead`);
 
 function jumpToNextDay() {
   const t = cursor + 24 * 3600000;

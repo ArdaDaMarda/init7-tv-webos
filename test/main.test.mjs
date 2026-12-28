@@ -81,6 +81,12 @@ const storage = new Map();
 
 globalThis.window = globalThis;
 globalThis.window.close = () => {};
+let exitPopups = 0;
+globalThis.window.PalmSystem = {
+  platformBack() {
+    exitPopups++;
+  },
+};
 globalThis.window.addEventListener = (type, fn) => {
   if (!winListeners.has(type)) winListeners.set(type, []);
   winListeners.get(type).push(fn);
@@ -227,16 +233,25 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   assert.equal(globalThis.App.player.current().id, many[0].id);
 
   const numEl = getEl('numentry');
-  const toastEl = getEl('toast');
-  toastEl.classList.add('hidden');
   doc.emit('keydown', { keyCode: 49, key: '1' }); // digit 1
   assert.equal(numEl.classList.contains('hidden'), false);
   doc.emit('keydown', { keyCode: 461, key: 'Back' }); // BACK
   assert.equal(numEl.classList.contains('hidden'), true);
-  assert.equal(toastEl.classList.contains('hidden'), true); // did not arm exit toast
+  assert.equal(exitPopups, 0); // BACK only cancelled the number
   globalThis.App.tune(many[1]);
   t.mock.timers.tick(2000);
   assert.equal(globalThis.App.player.current().id, many[1].id); // stale timer did not tune back to ch 1
+
+  // BACK hides the banner first; without one it opens the TV's exit popup and leaves the app itself running.
+  let closed = 0;
+  globalThis.window.close = () => closed++;
+  assert.equal(getEl('banner').classList.contains('hidden'), false);
+  doc.emit('keydown', { keyCode: 461, key: 'Back' });
+  assert.equal(getEl('banner').classList.contains('hidden'), true);
+  assert.equal(exitPopups, 0);
+  doc.emit('keydown', { keyCode: 461, key: 'Back' });
+  assert.equal(exitPopups, 1);
+  assert.equal(closed, 0);
 
   // Press '1' then open menu (RIGHT = 39) -> cancels number entry so it does not tune after 1500 ms.
   doc.emit('keydown', { keyCode: 49, key: '1' });

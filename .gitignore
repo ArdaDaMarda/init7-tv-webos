@@ -4,6 +4,9 @@ build/
 dist/
 *.ipk
 
+# Packages of the official Init7 app
+*.xapk
+
 # Exported chat transcripts (may contain the TV's IP or Developer Mode passphrase)
 20??-??-??-*.txt
 

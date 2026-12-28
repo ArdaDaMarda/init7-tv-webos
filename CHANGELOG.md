@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The programme guide goes 6 days ahead instead of 3.
+- BACK on live TV opens the TV's own exit prompt, as in other apps, instead of asking for a second press.
+
 ## [1.7.0] - 2026-12-23
 
 ### Added

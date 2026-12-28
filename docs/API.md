@@ -9,7 +9,7 @@ Base URL: `https://api.tv.init7.net/api/`. Lists use Django REST pagination
 
 | Endpoint | Used for | Notes |
 |---|---|---|
-| `GET v4/allowed/` | Access check | `{ ip, allowed, authenticated, replay_grant, feature_flags }`. Without a replay subscription: `authenticated: false`, `replay_grant: null` |
+| `GET v4/allowed/` | Access check | `{ ip, allowed, authenticated, replay_grant, feature_flags }`. `authenticated: false` and `replay_grant: null` are normal: [replay](#replay) is discontinued |
 | `GET tvchannel/?lang_order=de&limit=200` | Channels with HLS (102) | `pk`, `name`, `canonical_name`, `hd`, `src` (`udp://@233.50.230.x:5000`), `hls_src`, `has_hls`, `logo`, `visible`, `ordernum`, `langordernum`, `country`, `language`, `has_replay`, `changed` |
 | `GET epg/?stop__gte=<iso>&start__lte=<iso>&limit=500` | Programme guide, all channels | Optional `channel=<pk>`. Each entry: `pk`, `timeslot {lower, upper}`, `title`, `sub_title`, `desc`, `categories`, the [optional fields](#epg-fields) below, and a nested `channel` object (including its `src`) |
 | `GET live/?channel=<pk>` | HLS playlist | MPEG-TS segments of ~6 s. Returns **HTTP 410** for multicast-only channels. Init7's HLS remuxers occasionally hit a 33-bit PTS wrap bug (~26.5 h A/V offset) while multicast stays clean; see [delivery mode](DECISIONS.md#delivery-mode) |
@@ -21,7 +21,7 @@ are no separate audio renditions (`EXT-X-MEDIA`). `https://api.init7.net/tvchann
 HLS URLs as `tvchannel/`; `https://api.init7.net/tvchannels.xspf` has the same 242 multicast channels as the M3U, for
 VLC (with `network-caching=1000`).
 
-Not used: `replay/` (needs a replay entitlement), `chunk/`, `credit/`. `GET /api/` lists the endpoints.
+Not used: `replay/` ([discontinued](#replay)), `chunk/`, `credit/`. `GET /api/` lists the endpoints.
 
 ## EPG fields
 
@@ -43,14 +43,13 @@ How often the optional fields were filled, in a sample of 500 current programmes
 
 ## Replay
 
-Not implemented and not testable without a replay subscription; noted here from the official Android app (v1.2.5).
+**Discontinued:** Init7 shut replay down on 30 November 2023
+([announcement](https://www.init7.net/de/support/faq/replay-abschaltung)). The endpoint and fields are still there:
 
-- Replay is a paid add-on. The official app links a device by QR code and PIN and then stores a token. Channels
-  report `has_replay: true` only for accounts with a grant.
-- A programme is played from `GET replay/?channel=<pk>&start=<iso>&stop=<iso>`, with the programme's EPG start and
-  stop times. It is an HLS playlist like `live/`.
-- With a grant, the official app plays even the *current* programme through this endpoint and queues the next
-  programme behind it. That is how it offers pause, seek and restart on live TV.
+- `GET replay/?channel=<pk>&start=<iso>&stop=<iso>` answered HTTP 410 with an empty playlist (SRF 1, 24 Dec 2026).
+- `has_replay` is `false` on all 102 channels, and `replay_grant` is `null`.
+- The official Android app (v1.2.5) still contains the replay code, but its access check always answers no
+  ([gaps](GAPS.md#replay)).
 
 ## Streams
 
