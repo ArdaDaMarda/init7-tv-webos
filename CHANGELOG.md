@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-28
+
 ### Changed
 
 - The programme guide goes 6 days ahead instead of 3.
