@@ -1,5 +1,8 @@
 # Unofficial TV7 App for LG webOS TVs (Init7)
 
+[![Latest release](https://img.shields.io/github/v/release/ArdaDaMarda/init7-tv-webos?style=flat-square&label=Release)](../../releases/latest)
+[![CI status](https://img.shields.io/github/actions/workflow/status/ArdaDaMarda/init7-tv-webos/ci.yml?branch=main&style=flat-square&logo=github&label=CI)](../../actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/ArdaDaMarda/init7-tv-webos?style=flat-square&label=License)](LICENSE)
 [![Available on Awesome webOS](https://img.shields.io/badge/Available_on-Awesome_webOS-fc60a8?style=flat-square&logo=awesomelists&logoColor=white)](https://tolgakurtuluss.github.io/awesome-webos/)
 
 An unofficial LG webOS TV app for **Init7 TV7**, the IPTV service included with Swiss Init7 fibre connections.
