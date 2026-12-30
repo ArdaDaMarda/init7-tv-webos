@@ -14,7 +14,7 @@ the same day.
 | [Subtitles](#subtitles) | Subtitle menu, DVB subtitles only | None | **Open**, worth building with teletext and DVB |
 | [Guide range](#guide-range) | As far as Init7's data goes, ~7 days ahead | 6 days ahead (1.7.0: 3) | **Closed** after 1.7.0 |
 | [Play/pause key](#play-pause) | Freezes the live picture | Key ignored | Low value |
-| [Past programmes](#past-programmes) | Can be browsed, ~8 days back | From ~30 min before now | Not useful without replay |
+| [Past programmes](#past-programmes) | Can be browsed, ~8 days back | 6 days back (1.7.1: ~30 min) | **Closed** after 1.7.1 |
 | Menus in German, French and Italian | Yes, plus English | English only | Declined, to keep the app simple |
 
 ### Subtitles
@@ -42,7 +42,8 @@ or seeking on live TV, so it is not timeshift.
 ### Past programmes
 
 The official app's programme list also scrolls back, but choosing a programme there does nothing (see
-[Replay](#replay)).
+[Replay](#replay)). After 1.7.1, this app goes 6 days back (`PAST_DAYS` in `src/app/js/epg.js`) and shows the
+programme's full details.
 
 ## <a name="replay"></a>Not a gap: replay
 
@@ -62,7 +63,7 @@ activating it.
 |---|---|---|
 | Channels | 242, including 140 multicast-only | 102, only those in the channel API |
 | Full HD | 1080p HEVC for 7 SRG channels | The regular 720p versions |
-| Programme guide | Grid of all channels with filters, Now, 20:15, +1 day and live picture | One channel's programmes at a time |
+| Programme guide | Grid of all channels with filters, Now, 20:15, −1 / +1 day and live picture | One channel's programmes at a time |
 | Programme details | Also cast, episode, country, categories and age rating | Title, subtitle, time and description |
 | Channel list | What's on now with progress, language filters | Logo and name, favourites first |
 | Channel numbers | Any number | 1 – 9, for the first nine channels |

@@ -2,7 +2,7 @@
 import { actions } from './actions.js';
 import { CHANNEL_TABS, channels, filterChannels } from './channels.js';
 import { creditsText, metaParts } from './details.js';
-import { epg } from './epg.js';
+import { PAST_DAYS, epg } from './epg.js';
 import { player } from './player.js';
 import { detailsHtml, fitDescription } from './programme.js';
 import { KEY as K, day, esc, hhmm, logoHtml } from './util.js';
@@ -11,7 +11,8 @@ const root = document.getElementById('guide');
 const SLOT = 30 * 60000;
 const SPAN = 5 * SLOT; // visible time window
 const AHEAD_DAYS = 6; // how far ahead the guide can scroll; Init7's data ends before day 7
-const AHEAD = AHEAD_DAYS * 24 * 3600000;
+const DAY = 24 * 3600000;
+const PRELOAD = 6 * 3600000; // guide data loaded beyond the visible hours
 const ROWS = 7;
 const HIDE_MS = 5 * 60000; // the guide closes after this long without a key or the pointer
 const LINE_W = 1472; // timeline width in px (1792 grid - 320 channel column)
@@ -20,6 +21,7 @@ const BAR = [
   ...CHANNEL_TABS.map((t) => ({ kind: 'tab', key: t.key, label: t.label })),
   { kind: 'action', key: 'now', label: 'Now' },
   { kind: 'action', key: 'prime', label: '20:15' },
+  { kind: 'action', key: 'prevday', label: '−1 day' },
   { kind: 'action', key: 'nextday', label: '+1 day' },
 ];
 const PRIME_IDX = BAR.findIndex((b) => b.key === 'prime');
@@ -50,19 +52,19 @@ const info = root.querySelector('.g-info');
 const toolbar = root.querySelector('.g-toolbar');
 const grid = root.querySelector('.g-grid');
 const hints = root.querySelector('.g-hints');
-const detail = root.querySelector('.g-detail'); // full details of a programme that starts later
+const detail = root.querySelector('.g-detail'); // full details of a programme that isn't on now
 const panel = detail.querySelector('.g-panel');
 
 const floorSlot = (t) => Math.floor(t / SLOT) * SLOT;
-const minView = () => floorSlot(Date.now()) - SLOT;
-const maxTime = () => Date.now() + AHEAD;
+const minView = () => floorSlot(Date.now() - PAST_DAYS * DAY);
+const maxTime = () => Date.now() + AHEAD_DAYS * DAY;
+const clampTime = (t) => Math.max(minView(), Math.min(t, maxTime()));
 const isAtNow = () => viewStart === floorSlot(Date.now());
 const focused = () => (list[row] ? epg.at(list[row].id, cursor) : null);
 
 // What OK does on programme `p` (null: no programme information).
 export function okAction(p, now = Date.now()) {
-  if (p && p.start > now) return 'details';
-  return p && p.stop <= now ? 'ended' : 'watch';
+  return p && (p.start > now || p.stop <= now) ? 'details' : 'watch';
 }
 
 // 20:15 on the day of `from`, or on the next evening when that has begun already or is `from` itself, so repeated
@@ -101,13 +103,13 @@ function renderToolbar() {
 }
 
 function renderHints() {
-  const ok = { watch: 'Watch', details: 'Details' }[okAction(focused())]; // nothing to do on an ended programme
+  const ok = okAction(focused()) === 'details' ? 'Details' : 'Watch';
   hints.innerHTML = inBar
     ? `<span><i class="key">OK</i>Select</span>
        <span><i class="key">◀▶</i>Choose</span>
        ${list.length ? '<span><i class="key">▼</i>Grid</span>' : ''}
        <span><i class="key">BACK</i>Close</span>`
-    : `${ok ? `<span><i class="key">OK</i>${ok}</span>` : ''}
+    : `<span><i class="key">OK</i>${ok}</span>
        <span><i class="key">◀▶</i>Time</span>
        <span><i class="key">▲▼</i>Channel</span>
        <span><i class="key">CH ∧∨</i>Page</span>
@@ -227,12 +229,19 @@ function syncGridFocus() {
   }
 }
 
+// Loads the hours around the visible ones; the earlier ones only once the guide is in the past, not on every opening.
+// Called before drawing, so hours that aren't there yet show as loading.
+function loadAround() {
+  const back = viewStart < floorSlot(Date.now()) ? PRELOAD : SLOT;
+  epg.ensure(Math.max(minView(), viewStart - back), viewStart + SPAN + PRELOAD);
+}
+
 function render() {
+  loadAround();
   renderToolbar();
   renderInfo();
   renderGrid();
   renderHints();
-  epg.ensure(viewStart - SLOT, viewStart + SPAN + 6 * 3600000);
 }
 
 // For focus moves only (keys, pointer): while the grid shows the same rows and hours, only the focus marks
@@ -242,11 +251,11 @@ function renderFocus() {
     render();
     return;
   }
+  loadAround();
   renderToolbar();
   renderInfo();
   syncGridFocus();
   renderHints();
-  epg.ensure(viewStart - SLOT, viewStart + SPAN + 6 * 3600000);
 }
 
 function keepVisible() {
@@ -271,16 +280,19 @@ function moveTime(dir) {
   const ch = list[row];
   if (!ch) return;
   const cur = focused();
-  const progs = epg.range(ch.id, minView(), maxTime());
+  // A programme further away than SPAN isn't the neighbour: the hours in between may not be loaded yet (e.g. back to Now
+  // after a look at another day), so the focus steps into them.
   if (dir > 0) {
     const ref = cur ? cur.stop : cursor + 1;
-    const next = progs.find((p) => p.start >= ref);
-    cursor = Math.min(next ? next.start : cursor + SLOT, maxTime());
+    const next = epg.range(ch.id, ref, ref + SPAN).find((p) => p.start >= ref);
+    cursor = clampTime(next ? next.start : cur ? ref : cursor + SLOT);
   } else {
     const ref = cur ? cur.start : cursor;
-    const prev = progs.filter((p) => p.stop <= ref).pop();
-    if (prev && prev.stop > minView()) cursor = Math.max(prev.start, minView());
-    else if (!prev) cursor = Math.max(cursor - SLOT, minView());
+    const prev = epg
+      .range(ch.id, ref - SPAN, ref)
+      .filter((p) => p.stop <= ref)
+      .pop();
+    cursor = clampTime(prev ? prev.start : ref - SLOT);
   }
   keepVisible();
   // Anchor to the visible part so vertical moves pick what is on screen.
@@ -296,8 +308,8 @@ function moveRow(delta) {
 }
 
 function jumpTo(t) {
-  cursor = t;
-  viewStart = Math.max(minView(), floorSlot(t));
+  cursor = clampTime(t);
+  viewStart = floorSlot(cursor);
   render();
 }
 
@@ -307,17 +319,18 @@ function jumpToNow() {
   jumpTo(Date.now());
 }
 
-const limitToast = () => actions.toast(`The guide shows ${AHEAD_DAYS} days ahead`);
+const limitToast = (dir) =>
+  actions.toast(`The guide shows ${dir < 0 ? `${PAST_DAYS} days back` : `${AHEAD_DAYS} days ahead`}`);
 
-function jumpToNextDay() {
-  const t = cursor + 24 * 3600000;
-  if (t > maxTime()) limitToast();
-  jumpTo(Math.min(t, maxTime()));
+function jumpByDay(dir) {
+  const t = cursor + dir * DAY;
+  if (t !== clampTime(t)) limitToast(dir);
+  jumpTo(t);
 }
 
 function jumpToPrime() {
   const t = primeTime(cursor);
-  if (t > maxTime()) limitToast();
+  if (t > maxTime()) limitToast(1);
   else jumpTo(t);
 }
 
@@ -344,8 +357,8 @@ function activateBar(idx) {
     jumpToNow();
   } else if (item.key === 'prime') {
     jumpToPrime();
-  } else if (item.key === 'nextday') {
-    jumpToNextDay();
+  } else {
+    jumpByDay(item.key === 'prevday' ? -1 : 1);
   }
 }
 
@@ -386,11 +399,8 @@ function activate(r, t) {
   const ch = list[r];
   if (!ch) return;
   const p = epg.at(ch.id, t);
-  const action = okAction(p);
-  if (action === 'details') {
+  if (okAction(p) === 'details') {
     showDetail(ch, p);
-  } else if (action === 'ended') {
-    actions.toast(`“${p.title}” ended at ${hhmm(p.stop)}`);
   } else {
     hide();
     actions.tune(ch, { favMode: tab === 'fav' });
@@ -513,7 +523,7 @@ export const guide = {
         jumpToNow();
         return true;
       case K.GREEN:
-        jumpToNextDay();
+        jumpByDay(1);
         return true;
       case K.BACK:
         // From any channel straight to the bar (the grid keeps its place, ▼ returns to it); from there it closes.

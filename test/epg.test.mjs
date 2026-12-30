@@ -75,13 +75,15 @@ test('a failed block is retried on the next ensure()', async () => {
   assert.equal(store.at(ID, T0 + 1.5 * H).id, 'a');
 });
 
-test('prune drops programmes older than 12 h and notifies listeners on load', async () => {
+test('prune keeps the 6 days the guide shows (and half a day more) and notifies listeners on load', async () => {
   const { store } = storeWith([prog('old', 0, 1), prog('new', 20, 21)]);
   let changes = 0;
   store.onChange(() => changes++);
   await store.ensure(T0, T0 + 24 * H);
   assert.ok(changes > 0);
-  store.prune(T0 + 22 * H);
+  store.prune(T0 + (6 * 24 + 1) * H);
+  assert.equal(store.range(ID, T0, T0 + 24 * H).length, 2);
+  store.prune(T0 + (6.5 * 24 + 2) * H);
   assert.deepEqual(
     store.range(ID, T0, T0 + 24 * H).map((p) => p.id),
     ['new'],
@@ -116,7 +118,7 @@ test('a stale block is reloaded and picks up changed, added and cancelled progra
   );
 });
 
-test('blocks entirely in the past are not reloaded', async () => {
+test('a past block is reloaded only until it was loaded after its end', async () => {
   let now = T0 + H;
   let calls = 0;
   const store = createEpgStore(
@@ -127,9 +129,12 @@ test('blocks entirely in the past are not reloaded', async () => {
     () => now,
   );
   await store.ensure(T0, T0 + 6 * H);
-  now = T0 + 10 * H;
+  now = T0 + 10 * H; // loaded before its end: the schedule may have changed since
   await store.ensure(T0, T0 + 6 * H);
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
+  now = T0 + 100 * H;
+  await store.ensure(T0, T0 + 6 * H);
+  assert.equal(calls, 2);
 });
 
 test('a failed refresh keeps the old data and waits before retrying', async () => {

@@ -302,6 +302,10 @@ after ~1.4 – 1.6 s in HD and ~2 – 2.6 s in Full HD, in sync.
   grows instead of scrolling; a text too long for the screen gets a smaller font.
 - **BACK in the guide goes to the toolbar,** then closes: from channel 120 it was out of reach with the arrows, and ◀ ▶ stay
   for scrolling through time.
+- <a name="guide-data"></a>**The guide goes 6 days back and 6 ahead,** to look up what was on; past programmes can't be
+  played, so OK shows their details. Init7's data was complete from ~7.5 days back (241 channels, 28 Dec). Loaded blocks
+  stay in memory (user's choice) and are dropped 6.5 days after their end. A block is final once it was loaded after its
+  end; one loaded earlier is loaded again when shown, as its schedule may have changed.
 - **Every window closes by itself,** as a still image left for hours is bad for an OLED and goes stale: banner 6 s, ▶ menu
   15 s, channel list 1 min, Programme details 2 min (the longest text on 22 Dec had 427 words), guide and Stream info
   5 min after the last key. All close when the app goes to the background.

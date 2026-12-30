@@ -1,5 +1,7 @@
 # Unofficial TV7 App for LG webOS TVs (Init7)
 
+[![Available on Awesome webOS](https://img.shields.io/badge/Available_on-Awesome_webOS-fc60a8?style=flat-square&logo=awesomelists&logoColor=white)](https://tolgakurtuluss.github.io/awesome-webos/)
+
 An unofficial LG webOS TV app for **Init7 TV7**, the IPTV service included with Swiss Init7 fibre connections.
 Init7 ships official apps only for Google TV and Apple TV. This app brings TV7 to LG TVs, natively and with
 a programme guide.
@@ -27,7 +29,8 @@ measured video bitrate.*
 - **Full HD (1080p HEVC)** for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2
 - **Fast channel changes:** ~1.3 – 1.8 s on the 102 HLS channels, ~2 – 3.5 s on most multicast channels (up to ~6.5 s on
   some ARD/ZDF channels, [up to ~9 s](docs/DECISIONS.md#multicast-rejoin) when you return to one within ~12 s)
-- **Programme guide** with now/next banner, programme details, live picture-in-picture, channel filters, 20:15 and day jump
+- **Programme guide** with now/next banner, programme details, live picture-in-picture, channel filters, 20:15 and day
+  jump, from 6 days back to 6 days ahead
 - **Channel list** with logos, what's on now, favourites and filters (All / ★ / DE / FR / IT / EN / World)
 - **Audio tracks** with the broadcaster's labels, switched in A/V sync in ~1 – 2.6 s and remembered per channel
 - **HLS or multicast, your choice:** **Prefer multicast** in the ▶ menu plays every channel as broadcast, closer to live
@@ -98,11 +101,11 @@ be used: on webOS 25/26 the TV catches it and opens its own guide, so the app's 
 | Button | Live TV | Channel list | Programme guide |
 |---|---|---|---|
 | ▲ ▼ · CH ∧∨ · wheel | Switch channel | Move (CH = page) | Channel (CH = page) |
-| OK | Channel list | Watch · **hold = favourite** | Watch · full details if it starts later |
+| OK | Channel list | Watch · **hold = favourite** | Watch · full details if it isn't on now |
 | ◀ | Programme guide | Previous filter | Earlier programme |
 | ▶ | Options: audio · favourite · previous · details · guide · prefer multicast · reload · stream info | Next filter | Later programme |
 | 123 → digits (→ OK) | Channel by number (`0` = previous channel); OK switches immediately | | |
-| BACK | Hide banner · press again for the TV's exit prompt | Close | Filters, Now, 20:15, +1 day · press again to close |
+| BACK | Hide banner · press again for the TV's exit prompt | Close | Filters, Now, 20:15, −1 / +1 day · press again to close |
 
 Remotes with colour buttons: red = favourite, green = audio, blue = guide; INFO = programme details.
 The pointer works as well: click rows, guide cells, or the picture.

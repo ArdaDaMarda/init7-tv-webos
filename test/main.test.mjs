@@ -353,9 +353,10 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
 
   // 8. Guide toolbar: BACK jumps into it and then closes, 20:15 steps through the evenings, OK shows details.
   const { okAction, primeTime } = await import('../src/app/js/guide.js');
+  const { day } = await import('../src/app/js/util.js');
   assert.equal(okAction({ start: 1000, stop: 5000 }, 2000), 'watch');
   assert.equal(okAction(null, 2000), 'watch');
-  assert.equal(okAction({ start: 1000, stop: 2000 }, 2000), 'ended');
+  assert.equal(okAction({ start: 1000, stop: 2000 }, 2000), 'details');
   assert.equal(okAction({ start: 6000, stop: 8000 }, 3000), 'details');
 
   const at = (d, h, m) => new Date(2026, 11, d, h, m).getTime();
@@ -363,6 +364,8 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   assert.equal(primeTime(at(22, 21, 30), at(22, 21, 30)), at(23, 20, 15)); // today's is over
   assert.equal(primeTime(at(23, 22, 0), at(22, 14, 0)), at(23, 20, 15)); // the evening of the day shown
   assert.equal(primeTime(at(23, 20, 15), at(22, 14, 0)), at(24, 20, 15)); // already there: the next evening
+  assert.equal(primeTime(at(19, 14, 0), at(22, 14, 0)), at(22, 20, 15)); // from a past day: the next one to come
+  assert.equal(primeTime(at(19, 14, 0), at(22, 21, 30)), at(23, 20, 15));
 
   const guideEl = getEl('guide');
   const press = (keyCode) => {
@@ -429,14 +432,67 @@ test('main.js: auth retry, two-stage EPG, FHD re-tune, input cancellation, and b
   press(461); // BACK twice closes
   assert.equal(guideEl.classList.contains('hidden'), true);
 
-  // ▲ from the first row enters the toolbar on the active filter; RIGHT x 9 reaches '+1 day' (7 tabs, Now, 20:15).
+  // ▲ from the first row enters the toolbar on the active filter; RIGHT x 9 reaches '−1 day' (7 tabs, Now, 20:15).
   globalThis.App.tune(fifty[0]);
   press(37);
   press(38);
   assert.equal(focusedPill('All'), true);
+  const [today, openedAt] = firstTick().slice(1);
   for (let i = 0; i < 9; i++) press(39);
+  assert.equal(focusedPill('−1 day'), true);
+  press(13);
+  const [yesterday, sameTime] = firstTick().slice(1);
+  assert.notEqual(yesterday, today);
+  assert.equal(sameTime, openedAt);
+  press(37);
+  press(13); // 20:15 on a past day: the next evening still to come
+  assert.deepEqual(firstTick().slice(1), [day(primeTime(Date.now())), '20:00']);
+  // −1 day stops 6 days back and says so.
+  press(39);
+  const guideToast = getEl('toast');
+  guideToast.textContent = '';
+  for (let i = 0; i < 6; i++) press(13);
+  assert.equal(guideToast.textContent, '');
+  assert.equal(firstTick()[2], '20:00');
+  press(13);
+  assert.equal(guideToast.textContent, 'The guide shows 6 days back');
+  assert.equal(firstTick()[2], openedAt);
+  press(39);
   assert.equal(focusedPill('+1 day'), true);
   press(13);
+  press(461);
+  assert.equal(guideEl.classList.contains('hidden'), true);
+
+  // ◀ steps into hours that aren't loaded instead of leaping to a day opened earlier; OK on an ended programme opens
+  // its details and doesn't tune.
+  const realRange = epg.range;
+  const T = Date.now();
+  const M = 60000;
+  const shows = [
+    { start: T - 1800 * M, stop: T - 1740 * M, title: 'Long ago' },
+    { start: T - 40 * M, stop: T - 10 * M, title: 'Just ended' },
+    { start: T - 10 * M, stop: T + 50 * M, title: 'On now' },
+  ].map((p) => ({ sub: '', desc: '', cats: [], ...p }));
+  epg.at = (id, time) => shows.find((p) => p.start <= time && time < p.stop) || null;
+  epg.range = (id, from, to) => shows.filter((p) => p.stop > from && p.start < to);
+  const infoHtml = () => guideEl.querySelector('.g-info').innerHTML;
+  press(37);
+  assert.match(infoHtml(), /On now/);
+  press(37);
+  assert.match(infoHtml(), /Just ended/);
+  press(13);
+  assert.equal(detailEl.classList.contains('hidden'), false);
+  assert.match(detailEl.querySelector('.g-panel').innerHTML, /Just ended/);
+  assert.equal(globalThis.App.player.current().id, fifty[0].id);
+  press(461);
+  press(37);
+  assert.match(infoHtml(), /No programme information|Loading programme guide/);
+  assert.doesNotMatch(infoHtml(), /Long ago/);
+  press(39);
+  assert.match(infoHtml(), /Just ended/);
+  epg.at = realAt;
+  epg.range = realRange;
+  press(461);
   press(461);
   assert.equal(guideEl.classList.contains('hidden'), true);
 

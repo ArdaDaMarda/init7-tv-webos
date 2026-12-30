@@ -5,6 +5,16 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The programme guide goes 6 days back, with a **−1 day** button. OK on a programme that has ended opens its full
+  details.
+
+### Fixed
+
+- In the programme guide, ◀ ▶ no longer leap to a day opened earlier when the hours in between aren't loaded yet.
+- The programme guide says "Loading programme guide…" right after a jump to another day, not "No programme information".
+
 ## [1.7.1] - 2026-12-28
 
 ### Changed

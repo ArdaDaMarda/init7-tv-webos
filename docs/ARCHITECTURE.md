@@ -32,8 +32,8 @@ HLS, `/udp` and `/info` for multicast. Nothing falls back from one to the other
   SRG Full HD lists upgrade 7 channels. They are joined by multicast address, which is the channel id everywhere. Text
   and JSON fetches retry twice, and transient failures preserve previously cached FHD streams and the 242-channel M3U
   lineup.
-- **EPG** (`epg.js`): all channels in 6-hour blocks, loaded around "now" and wherever the guide scrolls, reloaded
-  after 3 h.
+- **EPG** (`epg.js`): all channels in 6-hour blocks, loaded around "now" and wherever the guide scrolls (6 days
+  either way), reloaded after 3 h. Past blocks are kept 6.5 days ([guide data](DECISIONS.md#guide-data)).
 - **Playback** (`player.js`, `player-state.js`): `player-state.js` holds the pure state (a session per channel, an
   attempt per attached stream), URL selector and failure escalation rule; `player.js` wires `<video>` events and
   timers. HLS goes straight to `<video>`, multicast through the relay with `bufferingMinTime: 0`. The transport is the

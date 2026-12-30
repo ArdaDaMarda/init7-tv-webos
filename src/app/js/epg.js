@@ -4,16 +4,18 @@ import { idFromSrc } from './channels.js';
 import { parseEpisode } from './details.js';
 
 const BLOCK = 6 * 3600000;
-const KEEP_PAST = 12 * 3600000;
+export const PAST_DAYS = 6; // how far back the guide can scroll; Init7's data starts ~7.5 days ago
+// Half a day more than the guide shows: a finished block isn't loaded again, so nothing in reach may be dropped.
+const KEEP_PAST = (PAST_DAYS + 0.5) * 24 * 3600000;
 
-const REFRESH = 3 * 3600000; // schedules change: reload a block that is still relevant after this long
+const REFRESH = 3 * 3600000; // schedules change: reload a block after this long, until it was loaded after its end
 const REFRESH_RETRY = 5 * 60000;
 
 // `load(from, to)` resolves to raw API programme objects; `clock` returns the time. Both injectable for tests.
 export function createEpgStore(load, clock = Date.now) {
   const byChannel = new Map(); // channel id -> programmes sorted by start
   const byId = new Map(); // programme id -> programme, to update in place and drop duplicates across blocks
-  const blocks = new Map(); // block start -> { loading, at } (at = time of the last successful load, 0 if none)
+  const blocks = new Map(); // block start -> { loading, loaded, due } (loaded = has data, due = when to load it again)
   const listeners = new Set();
 
   function parse(it) {
@@ -79,9 +81,8 @@ export function createEpgStore(load, clock = Date.now) {
     const now = clock();
     for (let b = Math.floor(from / BLOCK) * BLOCK; b < to; b += BLOCK) {
       let block = blocks.get(b);
-      // Loaded blocks are reloaded once they are stale, unless they lie entirely in the past.
-      if (block && (block.loading || now - block.at < REFRESH || b + BLOCK < now)) continue;
-      if (!block) blocks.set(b, (block = { loading: false, at: 0 }));
+      if (block && (block.loading || now < block.due)) continue;
+      if (!block) blocks.set(b, (block = { loading: false, loaded: false, due: 0 }));
       block.loading = true;
       const entry = block;
       jobs.push(
@@ -89,17 +90,19 @@ export function createEpgStore(load, clock = Date.now) {
           (items) => {
             add(items, b, b + BLOCK);
             entry.loading = false;
-            entry.at = clock();
+            entry.loaded = true;
+            // Final once loaded after its end; loaded earlier, it may still hold an outdated schedule.
+            entry.due = clock() > b + BLOCK ? Infinity : clock() + REFRESH;
             listeners.forEach((fn) => fn());
           },
           (e) => {
             entry.loading = false;
             // A failed first load is retried on the next ensure(); a failed refresh keeps the old data for a while.
-            if (!entry.at) {
+            if (!entry.loaded) {
               blocks.delete(b);
               listeners.forEach((fn) => fn());
             } else {
-              entry.at = clock() - REFRESH + REFRESH_RETRY;
+              entry.due = clock() + REFRESH_RETRY;
             }
             console.warn('[init7tv] EPG block failed', new Date(b).toISOString(), e);
           },
@@ -112,7 +115,7 @@ export function createEpgStore(load, clock = Date.now) {
   function loading(from = clock(), to = from + 1) {
     for (let b = Math.floor(from / BLOCK) * BLOCK; b < to; b += BLOCK) {
       const block = blocks.get(b);
-      if (block && block.loading && !block.at) return true;
+      if (block && block.loading && !block.loaded) return true;
     }
     return false;
   }
