@@ -9,6 +9,7 @@
       name="description"
       content="Unofficial open-source Init7 TV7 app for LG webOS TVs. Watch all 242 TV7 channels (HLS &amp; multicast), SRG Full HD 1080p HEVC, EPG with live picture-in-picture, and lip-synced audio tracks natively on LG OLED &amp; webOS TVs — no Apple TV or Google TV needed."
     />
+    <link rel="icon" type="image/png" href="images/icon.png" />
     <link rel="canonical" href="https://ardadamarda.github.io/init7-tv-webos/" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://ardadamarda.github.io/init7-tv-webos/" />
@@ -196,6 +197,11 @@
         padding: 20px;
       }
 
+      /* The last card fills its row instead of standing alone in it. */
+      .card.wide {
+        grid-column: 1 / -1;
+      }
+
       .card p {
         margin: 0;
         color: var(--muted);
@@ -227,21 +233,21 @@
         color: var(--muted);
       }
 
-      ol.steps {
+      .steps {
         margin: 0;
         padding-left: 20px;
       }
 
-      ol.steps + h3 {
+      .steps + h3 {
         margin-top: 28px;
       }
 
-      ol.steps li {
+      .steps li {
         margin-bottom: 10px;
         color: var(--muted);
       }
 
-      ol.steps strong {
+      .steps strong {
         color: var(--text);
       }
 
@@ -311,7 +317,7 @@
         <p class="lead">
           Init7 only ships official TV7 apps for Apple TV and Google TV. This open-source webOS app brings all
           <strong>242 Init7 TV7 channels</strong>, EPG with live picture-in-picture, and audio track switching natively
-          to your LG Smart TV — no external box or router setup required.
+          to your LG Smart TV — no external box, and usually no router changes.
         </p>
         <div class="cta">
           <a class="btn btn-primary" href="https://github.com/ArdaDaMarda/init7-tv-webos/releases/latest">
@@ -349,16 +355,18 @@
             <article class="card">
               <h3>Programme Guide (EPG) + Live PiP</h3>
               <p>
-                Now/next info banner, rich programme details, and a scrollable guide grid with live picture-in-picture,
-                language filters (DE / FR / IT / EN / World), favourites, and day jump.
+                Now/next info banner, full programme details, and a guide grid with live picture-in-picture that goes
+                from 6 days back to 6 days ahead, with 20:15 and day jumps, favourites and language filters (DE / FR /
+                IT / EN / World).
               </p>
             </article>
             <article class="card">
               <h3>Lip-Synced Audio Track Switching</h3>
               <p>
-                The on-TV relay delivers only the chosen track, so switching stays in A/V sync. Over multicast, tracks
-                carry the broadcaster’s labels (Dolby Digital 5.1, Audio description, Clean audio); Init7’s HLS streams
-                drop them, so on HLS channels they appear only with <strong>Prefer multicast</strong> on.
+                The on-TV relay delivers only the chosen track, so switching stays in A/V sync. Your choice is
+                remembered for each channel. Over multicast, tracks carry the broadcaster’s labels (Dolby Digital 5.1,
+                Audio description, Clean audio); Init7’s HLS streams drop them, so on HLS channels they appear only with
+                <strong>Prefer multicast</strong> on.
               </p>
             </article>
             <article class="card">
@@ -376,11 +384,11 @@
                 hold-OK for favourites, and 123 number entry. Classic remotes and pointer work too.
               </p>
             </article>
-            <article class="card">
+            <article class="card wide">
               <h3>Private &amp; Open Source</h3>
               <p>
                 No login, no account, no DRM, no telemetry. Works directly on any Init7 fibre connection using Init7’s
-                public TV7 endpoints. Zero runtime npm dependencies.
+                public TV7 endpoints. The source code is public under the MIT License.
               </p>
             </article>
           </div>
@@ -394,9 +402,7 @@
                 src="screenshots/channel-list.png"
                 alt="Channel list in the Init7 TV7 webOS app with logos, current programmes and language filters"
               />
-              <figcaption>
-                Virtualized channel list with logos, now-playing info, favourites and language tabs.
-              </figcaption>
+              <figcaption>Channel list with logos, what’s on now, favourites and language filters.</figcaption>
             </figure>
             <figure>
               <img
@@ -503,17 +509,53 @@
         <section id="deutsch" lang="de">
           <h2>Deutsch — Init7 TV7 auf LG webOS Fernsehern</h2>
           <p class="lead" style="margin-left: 0; max-width: none">
-            Da Init7 offiziell nur TV7-Apps für Apple TV und Google TV anbietet, bringt diese inoffizielle
-            Open-Source-App <strong>alle 242 TV7-Sender</strong> (102 HLS-Sender + 140 reine Multicast-Sender) direkt
-            auf LG OLED und andere LG webOS Fernseher — inklusive <strong>SRG Full HD (1080p HEVC)</strong>, EPG mit
-            Live-Bild-in-Bild, Favoriten und lippensynchroner Tonspur-Auswahl (Dolby Digital; Audiodeskription und Klare
-            Sprache sind nur über Multicast gekennzeichnet, bei HLS-Sendern also mit „Prefer multicast“). Die
-            Installation erfolgt kostenlos über den LG <strong>Developer Mode</strong> oder auf gerooteten Geräten
-            direkt am Fernseher: im Homebrew Channel unter Einstellungen (Zahnrad) → <strong>Add repository</strong>
-            <code>https://ardadamarda.github.io/init7-tv-webos/apps.json</code> eintragen, dann
-            <strong>TV for Init7</strong> öffnen und <strong>Install</strong> drücken. Funktioniert ausschliesslich an
-            einem Init7-Anschluss, ohne Login und ohne Zusatzgerät.
+            Init7 bietet offizielle TV7-Apps nur für Apple TV und Google TV an. Diese inoffizielle Open-Source-App
+            bringt TV7 direkt auf LG-Fernseher, ohne Login und ohne Zusatzgerät. Sie funktioniert nur an einem
+            Init7-Internetanschluss.
           </p>
+          <ul class="steps">
+            <li>
+              <strong>Alle 242 TV7-Sender:</strong> 102 über HLS und 140 reine Multicast-Sender wie ZDFneo, Phoenix,
+              DMAX oder Servus TV.
+            </li>
+            <li>
+              <strong>Full HD (1080p HEVC)</strong> für SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 und RSI LA 2.
+            </li>
+            <li>
+              <strong>Programmführer</strong> mit Live-Bild, von 6 Tagen zurück bis 6 Tage voraus, mit Sprung auf 20:15,
+              Favoriten und Sprachfiltern.
+            </li>
+            <li>
+              <strong>Tonspuren</strong> lippensynchron umschaltbar und pro Sender gemerkt. Audiodeskription und Klare
+              Sprache sind nur über Multicast gekennzeichnet, bei HLS-Sendern also mit
+              <strong>Prefer multicast</strong>.
+            </li>
+          </ul>
+          <h3>Gerooteter TV: Homebrew Channel</h3>
+          <ol class="steps">
+            <li>
+              Am Fernseher <strong>Homebrew Channel</strong> öffnen → Zahnrad (Einstellungen) →
+              <strong>Add repository</strong>.
+            </li>
+            <li><code>https://ardadamarda.github.io/init7-tv-webos/apps.json</code> eingeben und bestätigen.</li>
+            <li>In der App-Liste <strong>TV for Init7</strong> öffnen und <strong>Install</strong> drücken.</li>
+          </ol>
+          <h3>Andere LG webOS TVs: Developer Mode (kostenlos)</h3>
+          <ol class="steps">
+            <li>
+              Auf <a href="https://webostv.developer.lge.com">webostv.developer.lge.com</a> anmelden, am Fernseher die
+              App <em>Developer Mode</em> aus dem LG Content Store installieren und <strong>Dev Mode Status</strong> und
+              <strong>Key Server</strong> einschalten.
+            </li>
+            <li>
+              Die neueste <code>.ipk</code> von der
+              <a href="https://github.com/ArdaDaMarda/init7-tv-webos/releases/latest">Release-Seite</a> herunterladen.
+            </li>
+            <li>
+              Mit webOS Dev Manager oder der webOS CLI installieren. Die genaue Anleitung steht auf Englisch im
+              <a href="https://github.com/ArdaDaMarda/init7-tv-webos#developer-mode">README</a>.
+            </li>
+          </ol>
         </section>
       </main>
 

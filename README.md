@@ -28,7 +28,7 @@ measured video bitrate.*
 
 ## Features
 
-- **All 242 Init7 channels**, including the 140 multicast-only ones, with no extra device or router changes
+- **All 242 Init7 channels**, including the 140 multicast-only ones, with no extra device and usually no router changes
 - **Full HD (1080p HEVC)** for SRF 1, SRF zwei, SRF info, RTS 1, RTS 2, RSI LA 1 and RSI LA 2
 - **Fast channel changes:** ~1.3 – 1.8 s on the 102 HLS channels, ~2 – 3.5 s on most multicast channels (up to ~6.5 s on
   some ARD/ZDF channels, [up to ~9 s](docs/DECISIONS.md#multicast-rejoin) when you return to one within ~12 s)
