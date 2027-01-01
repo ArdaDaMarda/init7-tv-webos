@@ -17,9 +17,9 @@ a programme guide.
 
 | Audio tracks | Stream info |
 |---|---|
-| <img src="docs/screenshots/audio-tracks.png" alt="Audio track list on Das Erste, with audio description, clean audio and Dolby Digital" width="296"> | <img src="docs/screenshots/stream-info.png" alt="Stream info on Das Erste over multicast: delivery, video with measured bitrate, audio, measured audio frame, last start time, stream and app version" width="364"> |
+| <img src="docs/screenshots/audio-tracks.png" alt="Audio track list on SRF 1: German and English in Dolby Digital 5.1, and audio description" width="337"> | <img src="docs/screenshots/stream-info.png" alt="Stream info on SRF 1 over multicast: delivery, video with measured bitrate, audio, measured audio frame, last start time, stream and app version" width="364"> |
 
-*Both on Das Erste over multicast, as shown on the TV: the broadcaster's audio labels, and Stream info with the
+*Both on SRF 1 over multicast, as shown on the TV: the broadcaster's audio labels, and Stream info with the
 measured video bitrate.*
 
 > **Not affiliated with Init7 or LG.** It works only on an Init7 internet connection, because Init7 grants stream

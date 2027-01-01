@@ -18,14 +18,14 @@
       property="og:description"
       content="All 242 Init7 TV7 channels (HLS + multicast relay), SRG 1080p HEVC, EPG with live PiP, and audio track switching natively on LG webOS TVs. Open source, no telemetry."
     />
-    <meta property="og:image" content="https://ardadamarda.github.io/init7-tv-webos/screenshots/banner.png" />
+    <meta property="og:image" content="https://ardadamarda.github.io/init7-tv-webos/screenshots/guide.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Unofficial Init7 TV7 App for LG webOS TVs" />
     <meta
       name="twitter:description"
       content="Open-source Init7 TV7 app for LG webOS TVs: all 242 channels (HLS &amp; multicast), EPG, and audio tracks."
     />
-    <meta name="twitter:image" content="https://ardadamarda.github.io/init7-tv-webos/screenshots/banner.png" />
+    <meta name="twitter:image" content="https://ardadamarda.github.io/init7-tv-webos/screenshots/guide.png" />
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -286,6 +286,13 @@
         color: var(--muted);
       }
 
+      .ok {
+        color: var(--emerald);
+        font-size: 1.25rem;
+        font-weight: 700;
+        line-height: 1;
+      }
+
       tr:last-child td {
         border-bottom: none;
       }
@@ -328,8 +335,8 @@
         </div>
         <img
           class="hero-shot"
-          src="screenshots/banner.png"
-          alt="Unofficial Init7 TV7 webOS app info banner showing programme details, resolution and codec badges"
+          src="screenshots/guide.png"
+          alt="Programme guide of the unofficial Init7 TV7 app on an LG webOS TV, with SRF 1 selected"
         />
       </header>
 
@@ -406,24 +413,22 @@
             </figure>
             <figure>
               <img
-                src="screenshots/guide.png"
-                alt="Electronic Programme Guide (EPG) with live picture-in-picture on LG webOS"
+                src="screenshots/banner.png"
+                alt="Info banner on SRF 1 with programme details, Full HD and HEVC badges"
               />
-              <figcaption>Programme guide with live picture-in-picture, filter toolbar and day jump.</figcaption>
+              <figcaption>Info banner with programme details, resolution and codec.</figcaption>
             </figure>
             <figure>
               <img
                 src="screenshots/audio-tracks.png"
-                alt="Audio track selection showing Dolby Digital, audio description and clean audio on Das Erste"
+                alt="Audio track selection on SRF 1 with German and English in Dolby Digital 5.1 and audio description"
               />
-              <figcaption>
-                Broadcaster audio labels on Das Erste over multicast, with in-sync track switching.
-              </figcaption>
+              <figcaption>Broadcaster audio labels on SRF 1 over multicast, with in-sync track switching.</figcaption>
             </figure>
             <figure>
               <img
                 src="screenshots/stream-info.png"
-                alt="Stream info on Das Erste over multicast with the measured video bitrate, audio frame and start time"
+                alt="Stream info on SRF 1 over multicast with the measured video bitrate, audio frame and start time"
               />
               <figcaption>
                 Stream info: what the channel really sends, with the live video bitrate on multicast.
@@ -482,23 +487,23 @@
               <tr>
                 <td>LG OLED65G59LS (G5, 2025)</td>
                 <td>webOS 26 (43.21.77)</td>
-                <td>Tested (Developer Mode &amp; rooted)</td>
+                <td><span class="ok" role="img" aria-label="Tested">✓</span></td>
               </tr>
               <tr>
                 <td>LG OLED65G67LW (G6, 2026)</td>
                 <td>webOS 26 (43.21.79)</td>
-                <td>Tested (HLS, multicast &amp; relay audio)</td>
+                <td><span class="ok" role="img" aria-label="Tested">✓</span></td>
               </tr>
               <tr>
                 <td>LG OLED65C27LA (C2, 2022)</td>
                 <td>webOS 26 (43.22.27)</td>
-                <td>Reported working by a user</td>
+                <td><span class="ok" role="img" aria-label="Tested">✓</span></td>
               </tr>
               <tr>
                 <td>Other LG webOS models</td>
                 <td>webOS 5 and newer</td>
                 <td>
-                  Untested; targets webOS 5 syntax (Chrome 68);
+                  Not tested yet, built for webOS 5 and newer;
                   <a href="https://github.com/ArdaDaMarda/init7-tv-webos/issues/new/choose">report your TV</a>
                 </td>
               </tr>
