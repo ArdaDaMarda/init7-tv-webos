@@ -591,6 +591,10 @@ body.guide-open #video {
   margin-top: 8px;
   -webkit-line-clamp: 3;
 }
+/* With a subtitle above, four lines only fit .g-info (324 px) with a smaller gap. */
+.g-sub + .g-desc {
+  margin-top: 6px;
+}
 .g-grid {
   position: absolute;
   left: 64px;

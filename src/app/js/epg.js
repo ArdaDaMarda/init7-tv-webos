@@ -10,6 +10,9 @@ const KEEP_PAST = (PAST_DAYS + 0.5) * 24 * 3600000;
 
 const REFRESH = 3 * 3600000; // schedules change: reload a block after this long, until it was loaded after its end
 const REFRESH_RETRY = 5 * 60000;
+// Wait after a failed first load. Without it the open guide would ask again at once, as it redraws on every failure.
+// Shorter than start()'s 10 s retry (main.js), which should find the block loadable again.
+const LOAD_RETRY = 5000;
 
 // `load(from, to)` resolves to raw API programme objects; `clock` returns the time. Both injectable for tests.
 export function createEpgStore(load, clock = Date.now) {
@@ -97,13 +100,9 @@ export function createEpgStore(load, clock = Date.now) {
           },
           (e) => {
             entry.loading = false;
-            // A failed first load is retried on the next ensure(); a failed refresh keeps the old data for a while.
-            if (!entry.loaded) {
-              blocks.delete(b);
-              listeners.forEach((fn) => fn());
-            } else {
-              entry.due = clock() + REFRESH_RETRY;
-            }
+            // The next ensure() after the wait loads it again. A failed refresh keeps the old data meanwhile.
+            entry.due = clock() + (entry.loaded ? REFRESH_RETRY : LOAD_RETRY);
+            if (!entry.loaded) listeners.forEach((fn) => fn());
             console.warn('[init7tv] EPG block failed', new Date(b).toISOString(), e);
           },
         ),

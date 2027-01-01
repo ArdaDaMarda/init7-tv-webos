@@ -317,7 +317,8 @@ after ~1.4 – 1.6 s in HD and ~2 – 2.6 s in Full HD, in sync.
 - **No stream in the background:** `player.suspend()` blocks every start until `resume()`. A relay that gets ready late, a
   fast zap or a channel number still pending only changes the channel, which plays on return.
 - **Long-lived sessions:** guide reloads every 3 h, lineup every 6 h, API calls time out at 15 s with 2 retries, and
-  transient refresh failures keep the cached lineup.
+  transient refresh failures keep the cached lineup. Guide hours that fail to load are asked for again after 5 s at the
+  earliest, in the open guide with the 30 s housekeeping: it redraws on every failure and would otherwise ask at once.
 - **No Settings screen or cross-channel audio memory:** the one setting is a row in the ▶ menu. A chosen audio track is
   [remembered for its channel only](#audio-memory), so all other channels keep their fast HLS starts.
 - **EPG fields are [often empty](API.md#epg-fields):** show only what exists.

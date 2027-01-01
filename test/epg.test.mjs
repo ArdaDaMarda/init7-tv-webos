@@ -62,17 +62,47 @@ test('nowNext without a time uses the injected clock', async () => {
   assert.deepEqual([store.nowNext(ID).now.id, store.nowNext(ID).next.id], ['a', 'b']);
 });
 
-test('a failed block is retried on the next ensure()', async () => {
+test('a failed block waits 5 s, then the next ensure() loads it again', async () => {
+  let now = T0;
   let fail = true;
-  const store = createEpgStore(async () => {
-    if (fail) throw new Error('offline');
-    return [prog('a', 1, 2)];
-  });
+  let calls = 0;
+  const store = createEpgStore(
+    async () => {
+      calls++;
+      if (fail) throw new Error('offline');
+      return [prog('a', 1, 2)];
+    },
+    () => now,
+  );
   await store.ensure(T0, T0 + H);
   assert.equal(store.at(ID, T0 + 1.5 * H), null);
   fail = false;
+  now += 4000;
   await store.ensure(T0, T0 + H);
+  assert.equal(calls, 1, 'too early');
+  now += 1000;
+  await store.ensure(T0, T0 + H);
+  assert.equal(calls, 2);
   assert.equal(store.at(ID, T0 + 1.5 * H).id, 'a');
+});
+
+test('a listener that asks for the same hours again, as the open guide does, does not loop while loading fails', async () => {
+  let calls = 0;
+  const store = createEpgStore(
+    async () => {
+      calls++;
+      throw new Error('offline');
+    },
+    () => T0,
+  );
+  const redraws = [];
+  store.onChange(() => {
+    if (calls < 10) redraws.push(store.ensure(T0, T0 + H)); // the limit only keeps a broken store from hanging the test
+  });
+  await store.ensure(T0, T0 + H);
+  for (const redraw of redraws) await redraw; // also those added meanwhile
+  assert.equal(redraws.length, 1);
+  assert.equal(calls, 1);
 });
 
 test('prune keeps the 6 days the guide shows (and half a day more) and notifies listeners on load', async () => {
@@ -187,6 +217,7 @@ test('loading() is true only during an initial block fetch and notifies on failu
   assert.equal(notices, 1, 'failure on initial load notifies listeners');
 
   shouldFail = false;
+  now += 5000; // a failed block waits this long
   const second = store.ensure(T0, T0 + 6 * H);
   assert.equal(store.loading(T0 + H), true);
   release();

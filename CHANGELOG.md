@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- The programme guide no longer asks Init7's server for the same hours over and over (about 4 requests a second) while it
+  can't be reached. It waits at least 5 s and tries again about every 30 s while open.
+- The last line of a description at the top of the programme guide is no longer cut off at the bottom.
+
 ## [1.7.2] - 2026-12-30
 
 ### Added
