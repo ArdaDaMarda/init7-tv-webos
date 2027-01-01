@@ -11,7 +11,7 @@
     "title": "TV for Init7"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
@@ -38,5 +38,14 @@
     "esbuild": true,
     "cpu-features": false,
     "ssh2": false
+  },
+  "overrides": {
+    "@webos-tools/cli": {
+      "tar": "^8.2.1",
+      "terser": "^5.51.3",
+      "glob": "^15.0.14",
+      "body-parser": "^2.3.1",
+      "semver": "^7.7.5"
+    }
   }
 }

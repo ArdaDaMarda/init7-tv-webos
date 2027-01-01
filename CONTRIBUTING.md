@@ -5,7 +5,7 @@ Bug reports, compatibility reports for other TVs and pull requests are welcome. 
 
 ## Setup
 
-You need [Node.js](https://nodejs.org) 20+ (24 LTS, see `.nvmrc`), an LG webOS TV in Developer Mode (see the
+You need [Node.js](https://nodejs.org) 22+ (24 LTS, see `.nvmrc`), an LG webOS TV in Developer Mode (see the
 [README](README.md#developer-mode)) and an Init7 connection.
 
 ```sh
@@ -70,8 +70,11 @@ drive the page from `http://127.0.0.1:9333/json` with `tools/cdp.mjs`.
 
 ## Dependencies
 
-Nothing from `node_modules` ends up in the `.ipk`. `npm audit` findings all come from LG's `@webos-tools/cli`, which pins
-its tree with a shrinkwrap, so they can't be fixed here (`npm audit --omit=dev` is clean).
+Nothing from `node_modules` ends up in the `.ipk`. LG's `@webos-tools/cli` pins old versions of its own dependencies, so
+`overrides` in `package.json` gives it newer ones without known vulnerabilities. On 1 Jan 2027 the packaged files were
+identical with and without them. When the CLI itself gets an update, try without `overrides` first and drop what is no
+longer needed (`npm audit`). CI only builds the package: after a change to `tar`, which writes it, install it on a TV once
+before releasing.
 
 ## Releasing
 
