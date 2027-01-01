@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.7.3] - 2027-01-01
+
 ### Fixed
 
 - The programme guide no longer asks Init7's server for the same hours over and over (about 4 requests a second) while it
